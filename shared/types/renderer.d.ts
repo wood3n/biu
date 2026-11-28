@@ -22,6 +22,8 @@ declare global {
     clearStore: (name: StoreName) => Promise<void>;
     /** 打开系统目录选择对话框，返回选中的目录路径 */
     selectDirectory: (title?: string) => Promise<string | null>;
+    /** 打开系统目录选择对话框（可多选），返回选中的目录路径列表，取消时为空数组 */
+    selectDirectories: (options?: { title?: string; defaultPath?: string }) => Promise<string[]>;
     /** 显示指定路径的文件 */
     showFileInFolder: (filePath: string) => Promise<boolean>;
     /** 打开系统文件选择对话框，返回选中的文件路径 */

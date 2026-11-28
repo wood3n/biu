@@ -11,6 +11,7 @@ const api: ElectronAPI = {
   setStore: (name, value: any) => ipcRenderer.invoke(channel.store.set, name, value),
   clearStore: name => ipcRenderer.invoke(channel.store.clear, name),
   selectDirectory: (title?: string) => ipcRenderer.invoke(channel.dialog.selectDirectory, title),
+  selectDirectories: options => ipcRenderer.invoke(channel.dialog.selectDirectories, options),
   selectFile: () => ipcRenderer.invoke(channel.dialog.selectFile),
   openDirectory: path => ipcRenderer.invoke(channel.dialog.openDirectory, path),
   showFileInFolder: filePath => ipcRenderer.invoke(channel.dialog.showFileInFolder, filePath),

@@ -214,11 +214,45 @@ const LocalMusicPage = () => {
   };
 
   const addDirectory = async () => {
-    const dir = await window.electron.selectDirectory();
-    if (!dir) return;
-    const next = Array.from(new Set([...(localDirs || []), dir]));
-    updateSettings({ localMusicDirs: next });
-    setSelectedDir("all");
+    // 默认打开上次添加目录的上级，方便连续添加同级目录
+    const lastDir = localDirs?.[localDirs.length - 1];
+    const defaultPath = lastDir ? lastDir.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "") || lastDir : undefined;
+    const picked = await window.electron.selectDirectories({ defaultPath });
+    if (!picked.length) return;
+
+    // 扫描是递归的：已被现有目录包含的子目录跳过；新目录若包含现有目录，则替换掉这些子目录，避免歌曲重复
+    const caseInsensitive = window.electron.getPlatform() !== "linux";
+    const norm = (d: string) => {
+      const n = d.replace(/[\\/]+/g, "/").replace(/\/+$/, "");
+      return caseInsensitive ? n.toLowerCase() : n;
+    };
+    const covers = (parent: string, child: string) => {
+      const p = norm(parent);
+      const c = norm(child);
+      return c === p || c.startsWith(`${p}/`);
+    };
+
+    let next = [...(localDirs || [])];
+    let added = 0;
+    let skipped = 0;
+    for (const dir of picked) {
+      if (next.some(d => covers(d, dir))) {
+        skipped++;
+        continue;
+      }
+      next = [...next.filter(d => !covers(dir, d)), dir];
+      added++;
+    }
+
+    if (added) {
+      updateSettings({ localMusicDirs: next });
+      setSelectedDir("all");
+    }
+    addToast({
+      title: added ? `已添加 ${added} 个目录` : "未添加新目录",
+      description: skipped ? `${skipped} 个目录已存在或已被包含，已跳过` : undefined,
+      color: added ? "success" : "warning",
+    });
   };
 
   const removeDirectory = (dir: string) => {
