@@ -2,7 +2,8 @@ import { app } from "electron";
 import Store from "electron-store";
 
 import { defaultAppSettings } from "@shared/settings/app-settings";
-import { defaultShortcutSettings } from "@shared/settings/shortcut-settings";
+import { defaultDesktopLyricsSettings } from "@shared/settings/desktop-lyrics";
+import { defaultShortcutSettings, mergeShortcutSettings } from "@shared/settings/shortcut-settings";
 import { StoreNameMap } from "@shared/store";
 
 import type { FullMediaDownloadTask } from "./ipc/download/types";
@@ -39,8 +40,19 @@ export const shortcutKeyStore = new Store<ShortcutSettings>({
   },
 });
 
+// 老版本保存的快捷键配置缺少新增命令时，按 id 补齐默认项
+shortcutKeyStore.set(mergeShortcutSettings(shortcutKeyStore.store));
+
 export const lyricsCacheStore = new Store<Record<string, MusicLyrics>>({
   name: StoreNameMap.LyricsCache,
   cwd: getUserDataPath(),
   defaults: {},
+});
+
+export const desktopLyricsStore = new Store<DesktopLyricsSettings>({
+  name: "desktop-lyrics",
+  cwd: getUserDataPath(),
+  defaults: {
+    ...defaultDesktopLyricsSettings,
+  },
 });

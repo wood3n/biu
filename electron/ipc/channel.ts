@@ -82,6 +82,14 @@ export const channel = {
     deleteFile: "local-music:delete-file",
     readCover: "local-music:read-cover",
   },
+  desktopLyrics: {
+    getState: "desktop-lyrics:get-state",
+    toggle: "desktop-lyrics:toggle",
+    updateConfig: "desktop-lyrics:update-config",
+    setIgnoreMouse: "desktop-lyrics:set-ignore-mouse",
+    setBounds: "desktop-lyrics:set-bounds",
+    stateChanged: "desktop-lyrics:state-changed",
+  },
   window: {
     toggleMini: "window:toggle-mini",
     minimize: "window:minimize",

@@ -86,6 +86,18 @@ declare global {
     quitAndInstall: () => Promise<void>;
     /** 切换 mini/主窗口 */
     toggleMiniPlayer: () => Promise<void>;
+    /** 获取桌面歌词状态 */
+    getDesktopLyricsState: () => Promise<DesktopLyricsState>;
+    /** 打开/关闭桌面歌词，返回切换后的状态 */
+    toggleDesktopLyrics: () => Promise<DesktopLyricsState>;
+    /** 更新桌面歌词配置，返回更新后的状态 */
+    updateDesktopLyricsConfig: (patch: DesktopLyricsConfigPatch) => Promise<DesktopLyricsState>;
+    /** 锁定状态下临时切换桌面歌词窗口是否点穿 */
+    setDesktopLyricsIgnoreMouse: (ignore: boolean) => void;
+    /** 移动桌面歌词窗口或调整其宽度 */
+    setDesktopLyricsBounds: (bounds: { x?: number; y?: number; width?: number }) => void;
+    /** 监听桌面歌词状态变化 */
+    onDesktopLyricsStateChange: (cb: (state: DesktopLyricsState) => void) => VoidFunction;
     /** 最小化窗口 */
     minimizeWindow: () => void;
     /** 最大化/还原窗口 */

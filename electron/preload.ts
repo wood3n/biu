@@ -181,6 +181,17 @@ const api: ElectronAPI = {
   quitAndInstall: () => ipcRenderer.invoke(channel.app.quitAndInstall),
   // 切换 mini/主窗口
   toggleMiniPlayer: () => ipcRenderer.invoke(channel.window.toggleMini),
+  // 桌面歌词
+  getDesktopLyricsState: () => ipcRenderer.invoke(channel.desktopLyrics.getState),
+  toggleDesktopLyrics: () => ipcRenderer.invoke(channel.desktopLyrics.toggle),
+  updateDesktopLyricsConfig: patch => ipcRenderer.invoke(channel.desktopLyrics.updateConfig, patch),
+  setDesktopLyricsIgnoreMouse: ignore => ipcRenderer.send(channel.desktopLyrics.setIgnoreMouse, ignore),
+  setDesktopLyricsBounds: bounds => ipcRenderer.send(channel.desktopLyrics.setBounds, bounds),
+  onDesktopLyricsStateChange: cb => {
+    const handler = (_: Electron.IpcRendererEvent, state: DesktopLyricsState) => cb(state);
+    ipcRenderer.on(channel.desktopLyrics.stateChanged, handler);
+    return () => ipcRenderer.removeListener(channel.desktopLyrics.stateChanged, handler);
+  },
   // 最小化窗口
   minimizeWindow: () => ipcRenderer.send(channel.window.minimize),
   // 最大化/还原窗口

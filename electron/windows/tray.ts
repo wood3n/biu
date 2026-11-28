@@ -10,6 +10,7 @@ import { ELECTRON_ICON_BASE_PATH } from "@shared/path";
 import { channel } from "../ipc/channel";
 import { destroyMiniPlayer } from "../mini-player";
 import { IconBase } from "../utils";
+import { getDesktopLyricsState, toggleDesktopLyrics, updateDesktopLyricsConfig } from "./desktop-lyrics";
 
 interface Props {
   getMainWindow: () => BrowserWindow | null;
@@ -23,6 +24,7 @@ interface Props {
  * 通过传入 getMainWindow 和 onExit 回调与主进程解耦，便于复用与测试。
  */
 let tray: Tray | null = null;
+let buildMenu: (() => Menu) | null = null;
 
 function createTray({ getMainWindow, onExit }: Props) {
   // 若已存在旧实例，先销毁避免重复创建
@@ -86,56 +88,77 @@ function createTray({ getMainWindow, onExit }: Props) {
     }
   };
 
-  const menuTemplate: MenuItemConstructorOptions[] = [
-    {
-      label: "播放/暂停",
-      click: sendPlayerCommand(channel.player.toggle, "toggle play"),
-    },
-    {
-      label: "上一曲",
-      click: sendPlayerCommand(channel.player.prev, "play previous"),
-    },
-    {
-      label: "下一曲",
-      click: sendPlayerCommand(channel.player.next, "play next"),
-    },
-    {
-      label: "显示/隐藏界面",
-      click: toggleMainWindowVisibility,
-    },
-    {
-      type: "separator",
-    },
-    {
-      label: "设置",
-      click: () => {
-        const win = getMainWindow?.();
-        if (!win || win.isDestroyed()) return;
-        try {
-          win.show();
-          win.focus();
-          win.webContents.send(channel.router.navigate, "/settings");
-        } catch (err) {
-          // 修改说明：托盘触发的导航失败时记录错误，便于定位
-          log.error("[tray] navigate to settings failed:", err);
-        }
+  const createMenuTemplate = (): MenuItemConstructorOptions[] => {
+    const desktopLyrics = getDesktopLyricsState();
+    return [
+      {
+        label: "播放/暂停",
+        click: sendPlayerCommand(channel.player.toggle, "toggle play"),
       },
-    },
-    {
-      label: "退出程序",
-      click: () => {
-        // 将退出逻辑交给主进程，以便设置 app.quitting 标记
-        if (typeof onExit === "function") {
-          onExit();
-        }
+      {
+        label: "上一曲",
+        click: sendPlayerCommand(channel.player.prev, "play previous"),
       },
-    },
-  ];
+      {
+        label: "下一曲",
+        click: sendPlayerCommand(channel.player.next, "play next"),
+      },
+      {
+        label: "显示/隐藏界面",
+        click: toggleMainWindowVisibility,
+      },
+      {
+        label: "桌面歌词",
+        type: "checkbox",
+        checked: desktopLyrics.visible,
+        click: () => {
+          toggleDesktopLyrics();
+        },
+      },
+      {
+        label: "锁定桌面歌词",
+        type: "checkbox",
+        checked: desktopLyrics.locked,
+        enabled: desktopLyrics.visible,
+        click: () => {
+          updateDesktopLyricsConfig({ locked: !getDesktopLyricsState().locked });
+        },
+      },
+      {
+        type: "separator",
+      },
+      {
+        label: "设置",
+        click: () => {
+          const win = getMainWindow?.();
+          if (!win || win.isDestroyed()) return;
+          try {
+            win.show();
+            win.focus();
+            win.webContents.send(channel.router.navigate, "/settings");
+          } catch (err) {
+            // 修改说明：托盘触发的导航失败时记录错误，便于定位
+            log.error("[tray] navigate to settings failed:", err);
+          }
+        },
+      },
+      {
+        label: "退出程序",
+        click: () => {
+          // 将退出逻辑交给主进程，以便设置 app.quitting 标记
+          if (typeof onExit === "function") {
+            onExit();
+          }
+        },
+      },
+    ];
+  };
+
+  buildMenu = () => Menu.buildFromTemplate(createMenuTemplate());
 
   // Linux 下必须使用 setContextMenu 才能正常弹出菜单（尤其是 Wayland/AppIndicator 环境）
   // Windows/macOS 也推荐使用 setContextMenu，系统会自动处理右键行为
-  const menu = Menu.buildFromTemplate(menuTemplate);
-  tray.setContextMenu(menu);
+  tray.setContextMenu(buildMenu());
 
   // 左键单击：显示主窗口；若迷你窗口已显示，则关闭它
   tray.on("click", () => {
@@ -154,6 +177,16 @@ function createTray({ getMainWindow, onExit }: Props) {
   return tray;
 }
 
+/** 依据最新状态（如桌面歌词开关）重建托盘菜单 */
+function refreshTrayMenu() {
+  if (!tray || tray.isDestroyed() || !buildMenu) return;
+  try {
+    tray.setContextMenu(buildMenu());
+  } catch (err) {
+    log.warn("[tray] refresh menu failed:", err);
+  }
+}
+
 function destroyTray() {
   if (tray) {
     try {
@@ -164,6 +197,7 @@ function destroyTray() {
     }
     tray = null;
   }
+  buildMenu = null;
 }
 
-export { createTray, destroyTray };
+export { createTray, destroyTray, refreshTrayMenu };

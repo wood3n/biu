@@ -16,10 +16,13 @@ import { useUser } from "@/store/user";
 
 import Navbar from "./navbar";
 import SideNav from "./side";
+import { useDesktopLyricsBridge } from "./use-desktop-lyrics-bridge";
 
 const Layout = () => {
   const updateUser = useUser(state => state.updateUser);
   const location = useLocation();
+
+  useDesktopLyricsBridge();
 
   useEffect(() => {
     updateUser();

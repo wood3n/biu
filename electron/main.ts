@@ -15,8 +15,14 @@ import { registerAllShortcuts, unregisterAllShortcuts } from "./shortcut";
 import { appSettingsStore } from "./store";
 import { autoUpdater, setupAutoUpdater, stopCheckForUpdates } from "./updater";
 import { getWindowIcon } from "./utils";
+import {
+  destroyDesktopLyricsWindow,
+  initDesktopLyrics,
+  onDesktopLyricsStateChange,
+  restoreDesktopLyrics,
+} from "./windows/desktop-lyrics";
 import { setupWindowsThumbar } from "./windows/thumbar";
-import { createTray, destroyTray } from "./windows/tray"; // 托盘功能
+import { createTray, destroyTray, refreshTrayMenu } from "./windows/tray"; // 托盘功能
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -125,6 +131,11 @@ function createWindow() {
       }
     }
   });
+
+  // 主窗口真正关闭时一并关闭桌面歌词，否则其存在会阻止 window-all-closed 退出应用
+  mainWindow.on("closed", () => {
+    destroyDesktopLyricsWindow();
+  });
 }
 
 const gotTheLock = app.requestSingleInstanceLock();
@@ -142,6 +153,7 @@ if (!gotTheLock) {
       log.error("[main] Failed to read proxy settings from store:", error);
     }
 
+    initDesktopLyrics({ getMainWindow: () => mainWindow });
     createWindow();
     injectAuthCookie();
 
@@ -165,7 +177,10 @@ if (!gotTheLock) {
           app.quit();
         },
       });
+      onDesktopLyricsStateChange(() => refreshTrayMenu());
     }
+
+    restoreDesktopLyrics();
   });
 
   app.on("activate", () => mainWindow?.show());
@@ -188,6 +203,7 @@ if (!gotTheLock) {
     }
 
     destroyMiniPlayer();
+    destroyDesktopLyricsWindow();
 
     stopCheckForUpdates();
     autoUpdater.removeAllListeners();

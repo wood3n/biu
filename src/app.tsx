@@ -79,6 +79,9 @@ export function App() {
           case "toggleMiniMode":
             toggleMiniMode();
             break;
+          case "toggleDesktopLyrics":
+            void window.electron.toggleDesktopLyrics();
+            break;
           default:
             break;
         }
@@ -122,6 +125,9 @@ export function App() {
             break;
           case "toggleMiniMode":
             toggleMiniMode();
+            break;
+          case "toggleDesktopLyrics":
+            void window.electron.toggleDesktopLyrics();
             break;
           default:
             break;
