@@ -94,10 +94,19 @@ interface NeteaseUser {
 }
 
 interface SearchSongByLrclibParams {
-  q: string;
+  /** 自由关键词；与 track_name 至少给一个 */
+  q?: string;
   track_name?: string;
   artist_name?: string;
   album_name?: string;
+}
+
+interface GetLyricsByLrclibParams {
+  track_name: string;
+  artist_name: string;
+  album_name: string;
+  /** 秒 */
+  duration: number;
 }
 
 interface SearchSongByLrclibResponse {

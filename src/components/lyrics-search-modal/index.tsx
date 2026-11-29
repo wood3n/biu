@@ -13,13 +13,20 @@ import NeteaseTab from "./netease-tab";
 const NETEASE_TYPE_SONG = 1;
 const DEFAULT_LIMIT = 20;
 
+/** 指定目标本地文件：不跟随当前播放，关键词预填，采用时写回该文件 */
+export interface LyricsSearchTarget {
+  path: string;
+  keyword: string;
+}
+
 interface Props {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onLyricsAdopted?: (lyricsText?: string, tLyricsText?: string) => void;
+  target?: LyricsSearchTarget;
 }
 
-const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => {
+const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted, target }: Props) => {
   const playId = usePlayList(state => state.playId);
   const getPlayItem = usePlayList(state => state.getPlayItem);
   const [keyword, setKeyword] = useState("");
@@ -41,13 +48,22 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => 
 
   useEffect(() => {
     if (!isOpen) return;
+    // 同步写 ref：下方「打开即搜索」的 effect 在同一轮执行，读不到尚未提交的 keyword
+    if (target) {
+      keywordRef.current = target.keyword;
+      setKeyword(target.keyword);
+      setNeteaseSongs([]);
+      setLrclibSongs([]);
+      return;
+    }
     const playItem = getPlayItem();
     if (playItem) {
-      setKeyword(playItem.pageTitle || playItem.title);
+      keywordRef.current = playItem.pageTitle || playItem.title;
+      setKeyword(keywordRef.current);
       setNeteaseSongs([]);
       setLrclibSongs([]);
     }
-  }, [playId, isOpen, getPlayItem]);
+  }, [playId, isOpen, getPlayItem, target]);
 
   useEffect(() => {
     keywordRef.current = keyword;
@@ -105,9 +121,9 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => 
 
       const current = getPlayItem();
 
-      // 本地文件：将歌词写回音频文件自身的标签，单文件可移植
-      if (current?.source === "local") {
-        const source = current.audioUrl;
+      // 本地文件（指定目标或当前播放）：将歌词写回音频文件自身的标签，单文件可移植
+      if (target || current?.source === "local") {
+        const source = target?.path ?? current?.audioUrl;
         if (!source) {
           addToast({ title: "当前播放信息缺失，无法保存歌词", color: "warning" });
           return false;
@@ -152,7 +168,7 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => 
         return false;
       }
     },
-    [getPlayItem, onLyricsAdopted],
+    [getPlayItem, onLyricsAdopted, target],
   );
 
   const handleOpenChange = useCallback(

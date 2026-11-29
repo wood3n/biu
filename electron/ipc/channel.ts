@@ -38,6 +38,7 @@ export const channel = {
     searchNeteaseSongs: "lyrics:netease-search",
     getNeteaseLyrics: "lyrics:netease-lyrics",
     searchLrclib: "lyrics:lrclib-search",
+    getLrclibExact: "lyrics:lrclib-get",
     readLocal: "lyrics:read-local",
     writeLocal: "lyrics:write-local",
   },

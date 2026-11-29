@@ -62,6 +62,9 @@ const LocalMusicPage = () => {
   const [resultOpen, setResultOpen] = useState(false);
   const [resultTitle, setResultTitle] = useState("");
   const [resultItems, setResultItems] = useState<BatchResultItem[]>([]);
+  // 最近一次歌词匹配结果：关掉弹窗后可从工具栏重新打开
+  const [matchResults, setMatchResults] = useState<BatchResultItem[]>([]);
+  const pendingCount = useMemo(() => matchResults.filter(i => i.status === "pending").length, [matchResults]);
 
   const openResult = (title: string, items: BatchResultItem[]) => {
     if (!items.length) return;
@@ -72,6 +75,7 @@ const LocalMusicPage = () => {
 
   const confirmMatch = async (opts: MatchOptions) => {
     const results = await startBatchMatch(matchTargets, opts);
+    setMatchResults(results);
     openResult("歌词匹配结果", results);
   };
 
@@ -471,6 +475,18 @@ const LocalMusicPage = () => {
                     {matchProgress.running ? `匹配中 ${matchProgress.done}/${matchProgress.total}` : "一键匹配歌词"}
                   </Button>
                 )}
+
+                {Boolean(matchResults.length) && !matchProgress.running && (
+                  <Button
+                    size="md"
+                    variant="flat"
+                    color={pendingCount ? "warning" : "default"}
+                    startContent={<RiFileList3Line size={18} />}
+                    onPress={() => openResult("歌词匹配结果", matchResults)}
+                  >
+                    {pendingCount ? `匹配结果 · ${pendingCount} 待确认` : "匹配结果"}
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -625,7 +641,18 @@ const LocalMusicPage = () => {
         onOpenChange={setAddModalOpen}
         onConfirm={confirmAddByDirs}
       />
-      <BatchResultModal isOpen={resultOpen} title={resultTitle} items={resultItems} onOpenChange={setResultOpen} />
+      <BatchResultModal
+        isOpen={resultOpen}
+        title={resultTitle}
+        items={resultItems}
+        onOpenChange={setResultOpen}
+        onResolve={(id, status) => {
+          const update = (prev: BatchResultItem[]) =>
+            prev.map(i => (i.id === id ? { ...i, status, lyric: undefined } : i));
+          setResultItems(update);
+          setMatchResults(update);
+        }}
+      />
     </ScrollContainer>
   );
 };

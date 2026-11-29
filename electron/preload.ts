@@ -22,6 +22,7 @@ const api: ElectronAPI = {
   searchNeteaseSongs: params => ipcRenderer.invoke(channel.lyrics.searchNeteaseSongs, params),
   getNeteaseLyrics: params => ipcRenderer.invoke(channel.lyrics.getNeteaseLyrics, params),
   searchLrclibLyrics: params => ipcRenderer.invoke(channel.lyrics.searchLrclib, params),
+  getLrclibLyricsExact: params => ipcRenderer.invoke(channel.lyrics.getLrclibExact, params),
   readLocalLyrics: filePath => ipcRenderer.invoke(channel.lyrics.readLocal, filePath),
   writeLocalLyrics: (filePath, lyrics) => ipcRenderer.invoke(channel.lyrics.writeLocal, { filePath, lyrics }),
   setProxySettings: proxySettings => ipcRenderer.invoke(channel.app.setProxySettings, proxySettings),

@@ -7,6 +7,10 @@ declare global {
     path: string;
     dir: string;
     title: string;
+    /** 标签中的歌手，无标签时缺失 */
+    artist?: string;
+    /** 标签中的专辑，无标签时缺失 */
+    album?: string;
     size: number;
     format: string;
     duration?: number;
@@ -46,6 +50,8 @@ declare global {
     getNeteaseLyrics: (params: GetLyricsByNeteaseParams) => Promise<GetLyricsByNeteaseResponse>;
     /** 在 LrcLib 搜索歌曲/歌词 */
     searchLrclibLyrics: (params: SearchSongByLrclibParams) => Promise<SearchSongByLrclibResponse[]>;
+    /** LrcLib 精确查询（歌名+歌手+专辑+时长），未收录返回 null */
+    getLrclibLyricsExact: (params: GetLyricsByLrclibParams) => Promise<SearchSongByLrclibResponse | null>;
     /** 读取本地音频文件内嵌的歌词文本，无则返回 null */
     readLocalLyrics: (filePath: string) => Promise<string | null>;
     /** 将歌词文本写回本地音频文件标签，返回是否成功 */

@@ -1,4 +1,6 @@
 const timeTagPattern = /\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]/g;
+/** LRC 全局偏移标签，单位毫秒；正值表示歌词整体提前 */
+const offsetTagPattern = /^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$/im;
 
 /** 最后一句没有下一句可参照时，假定其持续的时长（毫秒） */
 const LAST_LINE_FALLBACK_MS = 5000;
@@ -6,9 +8,13 @@ const LAST_LINE_FALLBACK_MS = 5000;
 /**
  * 解析 LRC 文本为按时间升序的歌词行。
  * 一行带多个时间标签时会展开为多行；无文本的行被丢弃。
+ * 支持 `[offset:±ms]`：正值整体提前，负值整体推后。
  */
 export function parseLrc(raw?: string | null): LyricLine[] {
   if (!raw) return [];
+
+  const offsetMatch = offsetTagPattern.exec(raw);
+  const offsetMs = offsetMatch ? Number(offsetMatch[1]) || 0 : 0;
 
   const result: LyricLine[] = [];
   const lines = raw.split(/\r?\n/);
@@ -25,7 +31,7 @@ export function parseLrc(raw?: string | null): LyricLine[] {
 
       if (Number.isNaN(minutes) || Number.isNaN(seconds) || Number.isNaN(millis)) continue;
 
-      const time = Math.max(0, minutes * 60 * 1000 + seconds * 1000 + millis);
+      const time = Math.max(0, minutes * 60 * 1000 + seconds * 1000 + millis - offsetMs);
       result.push({ time, text });
     }
 

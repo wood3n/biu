@@ -32,6 +32,12 @@ function toSafeTitle(filePath: string, metaTitle?: string) {
   return path.parse(filePath).name;
 }
 
+/** 标签歌手：优先 artist，缺失时用 artists 拼接；空串视为缺失 */
+function toArtist(common?: { artist?: string; artists?: string[] }) {
+  const artist = common?.artist?.trim() || common?.artists?.filter(Boolean).join("/").trim();
+  return artist || undefined;
+}
+
 function isErrnoException(value: unknown): value is NodeJS.ErrnoException {
   return typeof value === "object" && value !== null && "code" in value;
 }
@@ -62,6 +68,8 @@ export function registerLocalMusicHandlers() {
               path: file,
               dir,
               title: toSafeTitle(file, meta?.common?.title),
+              artist: toArtist(meta?.common),
+              album: meta?.common?.album?.trim() || undefined,
               size: stat.size,
               format,
               duration,

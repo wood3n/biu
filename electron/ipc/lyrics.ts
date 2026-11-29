@@ -3,7 +3,7 @@ import log from "electron-log";
 import { File as TagFile } from "node-taglib-sharp";
 import { fileURLToPath } from "node:url";
 
-import { getLyricsByLrclib, type SeachSongByLrclibParams } from "./api/lrclib-lyric";
+import { getLyricsByLrclib, getLyricsByLrclibExact, type SeachSongByLrclibParams } from "./api/lrclib-lyric";
 import {
   getLyricsByNetease,
   getSongByNetease,
@@ -73,6 +73,10 @@ export function registerLyricsHandlers() {
 
   ipcMain.handle(channel.lyrics.searchLrclib, async (_, params: SeachSongByLrclibParams) => {
     return getLyricsByLrclib(params);
+  });
+
+  ipcMain.handle(channel.lyrics.getLrclibExact, async (_, params: GetLyricsByLrclibParams) => {
+    return getLyricsByLrclibExact(params);
   });
 
   ipcMain.handle(channel.lyrics.readLocal, async (_, filePathOrUrl: string) => {

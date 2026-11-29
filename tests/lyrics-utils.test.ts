@@ -27,6 +27,14 @@ describe("parseLrc", () => {
   test("毫秒位不足三位时补零", () => {
     expect(parseLrc("[01:02.5]x")).toEqual([{ time: 62500, text: "x" }]);
   });
+
+  test("[offset:] 正值整体提前，负值整体推后，不低于 0", () => {
+    expect(parseLrc("[offset:500]\n[00:02.00]a\n[00:00.20]b")).toEqual([
+      { time: 0, text: "b" },
+      { time: 1500, text: "a" },
+    ]);
+    expect(parseLrc("[offset:-300]\n[00:01.00]a")).toEqual([{ time: 1300, text: "a" }]);
+  });
 });
 
 describe("findActiveLyricIndex", () => {

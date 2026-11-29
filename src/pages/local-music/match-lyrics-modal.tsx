@@ -4,8 +4,7 @@ import { Button, Checkbox, Input, Modal, ModalBody, ModalContent, ModalFooter, M
 
 import type { MatchOptions } from "./use-batch-match-lyrics";
 
-/** 时长差容忍阈值（秒）默认值 */
-const DEFAULT_TOLERANCE_SEC = 5;
+import { DEFAULT_TOLERANCE_SEC } from "./lyrics-match";
 
 interface Props {
   isOpen: boolean;
