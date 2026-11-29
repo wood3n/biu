@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { addToast, Button, Checkbox, Select, SelectItem } from "@heroui/react";
+import { addToast, Button, Checkbox, Select, SelectItem, Skeleton } from "@heroui/react";
 import {
   RiCheckboxMultipleLine,
   RiCloseLine,
@@ -32,6 +32,8 @@ import MatchLyricsModal from "./match-lyrics-modal";
 import { useBatchMatchLyrics, type MatchOptions } from "./use-batch-match-lyrics";
 
 const rowHeight = 42;
+const gridCols = "grid-cols-[40px_minmax(0,1fr)_100px_100px_100px_100px_40px]";
+const skeletonRows = 10;
 
 const LocalMusicPage = () => {
   const localDirs = useSettings(s => s.localMusicDirs);
@@ -96,18 +98,31 @@ const LocalMusicPage = () => {
 
   // 首次扫描是否已完成：定位时若列表尚未扫出，先等待而非误报"未找到"
   const [scanned, setScanned] = useState(false);
+  // 扫描进行中：列表为空时显示骨架行占位，刷新按钮显示加载态
+  const [scanning, setScanning] = useState(() => Boolean(localDirs?.length));
 
   useEffect(() => {
+    // 目录快速变化时丢弃过期的扫描结果，避免旧结果覆盖新结果
+    let cancelled = false;
     const init = async () => {
       if (localDirs?.length) {
-        const data = await window.electron.scanLocalMusic(localDirs);
-        setList(data);
+        setScanning(true);
+        try {
+          const data = await window.electron.scanLocalMusic(localDirs);
+          if (!cancelled) setList(data);
+        } finally {
+          if (!cancelled) setScanning(false);
+        }
       } else {
         setList([]);
+        setScanning(false);
       }
-      setScanned(true);
+      if (!cancelled) setScanned(true);
     };
     init();
+    return () => {
+      cancelled = true;
+    };
   }, [localDirs]);
 
   const filtered = useMemo(() => {
@@ -280,8 +295,13 @@ const LocalMusicPage = () => {
       setList([]);
       return;
     }
-    const data = await window.electron.scanLocalMusic(localDirs);
-    setList(data);
+    setScanning(true);
+    try {
+      const data = await window.electron.scanLocalMusic(localDirs);
+      setList(data);
+    } finally {
+      setScanning(false);
+    }
   };
 
   const openFile = async (filePath: string) => {
@@ -440,41 +460,39 @@ const LocalMusicPage = () => {
               </>
             ) : (
               <>
-                {Boolean(list.length) && (
-                  <Button
-                    color="primary"
-                    className="dark:text-black"
-                    startContent={<RiPlayFill size={18} />}
-                    onPress={playAll}
-                  >
-                    播放全部
-                  </Button>
-                )}
+                {/* 常驻渲染、无歌曲时禁用：避免扫描完成后按钮突然出现导致工具栏跳动 */}
+                <Button
+                  color="primary"
+                  className="dark:text-black"
+                  startContent={<RiPlayFill size={18} />}
+                  isDisabled={!list.length}
+                  onPress={playAll}
+                >
+                  播放全部
+                </Button>
 
-                {Boolean(list.length) && (
-                  <IconButton
-                    size="md"
-                    variant="flat"
-                    color="default"
-                    tooltip="添加到播放列表"
-                    onPress={() => setAddModalOpen(true)}
-                  >
-                    <RiPlayListAddLine size={18} />
-                  </IconButton>
-                )}
+                <IconButton
+                  size="md"
+                  variant="flat"
+                  color="default"
+                  tooltip="添加到播放列表"
+                  isDisabled={!list.length}
+                  onPress={() => setAddModalOpen(true)}
+                >
+                  <RiPlayListAddLine size={18} />
+                </IconButton>
 
-                {Boolean(filtered.length) && (
-                  <Button
-                    size="md"
-                    variant="flat"
-                    color="default"
-                    startContent={!matchProgress.running && <RiMagicLine size={18} />}
-                    isLoading={matchProgress.running}
-                    onPress={() => openMatchModal(filtered)}
-                  >
-                    {matchProgress.running ? `匹配中 ${matchProgress.done}/${matchProgress.total}` : "一键匹配歌词"}
-                  </Button>
-                )}
+                <Button
+                  size="md"
+                  variant="flat"
+                  color="default"
+                  startContent={!matchProgress.running && <RiMagicLine size={18} />}
+                  isLoading={matchProgress.running}
+                  isDisabled={!filtered.length && !matchProgress.running}
+                  onPress={() => openMatchModal(filtered)}
+                >
+                  {matchProgress.running ? `匹配中 ${matchProgress.done}/${matchProgress.total}` : "一键匹配歌词"}
+                </Button>
 
                 {Boolean(matchResults.length) && !matchProgress.running && (
                   <Button
@@ -540,34 +558,23 @@ const LocalMusicPage = () => {
                 </SelectItem>
               )}
             </Select>
-            <IconButton variant="flat" size="md" color="default" tooltip="刷新" onPress={rescan}>
+            <IconButton variant="flat" size="md" color="default" tooltip="刷新" isLoading={scanning} onPress={rescan}>
               <RiRefreshLine size={18} />
             </IconButton>
-            {Boolean(resultItems.length) && (
-              <IconButton
-                variant="flat"
-                size="md"
-                color="default"
-                tooltip="查看上次结果"
-                onPress={() => setResultOpen(true)}
-              >
-                <RiFileList3Line size={18} />
-              </IconButton>
-            )}
-            {Boolean(list.length) && (
-              <IconButton
-                variant="flat"
-                size="md"
-                color={selectMode ? "primary" : "default"}
-                tooltip={selectMode ? "退出批量操作" : "批量操作"}
-                onPress={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-              >
-                <RiCheckboxMultipleLine size={18} />
-              </IconButton>
-            )}
+            {/* 右侧按钮组右对齐：只放常驻按钮，条件出现的按钮会把左边的按钮挤动 */}
+            <IconButton
+              variant="flat"
+              size="md"
+              color={selectMode ? "primary" : "default"}
+              tooltip={selectMode ? "退出批量操作" : "批量操作"}
+              isDisabled={!list.length && !selectMode}
+              onPress={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
+            >
+              <RiCheckboxMultipleLine size={18} />
+            </IconButton>
           </div>
         </div>
-        <div className="text-foreground-500 grid w-full grid-cols-[40px_minmax(0,1fr)_100px_100px_100px_100px_40px] items-center gap-4 rounded-md px-2 py-1 text-xs">
+        <div className={`text-foreground-500 grid w-full ${gridCols} items-center gap-4 rounded-md px-2 py-1 text-xs`}>
           <div className="flex items-center justify-center">
             {selectMode ? (
               <Checkbox size="sm" isSelected={allSelected} onValueChange={toggleSelectAll} aria-label="全选" />
@@ -583,8 +590,34 @@ const LocalMusicPage = () => {
           <div className="text-right" />
         </div>
       </div>
-      {filtered.length === 0 ? (
-        <Empty />
+      {scanning && !list.length ? (
+        // 骨架行与真实行同高同列宽，数据返回时列表不跳动
+        <div aria-busy="true" aria-label="正在扫描本地音乐">
+          {Array.from({ length: skeletonRows }, (_, i) => (
+            <div key={i} className="flex items-center p-2" style={{ height: rowHeight }}>
+              <div className={`grid w-full ${gridCols} items-center gap-4`}>
+                <Skeleton className="mx-auto h-3 w-5 rounded" />
+                <Skeleton className="h-3 rounded" style={{ width: `${40 + ((i * 37) % 45)}%` }} />
+                <Skeleton className="ml-auto h-3 w-12 rounded" />
+                <Skeleton className="ml-auto h-3 w-8 rounded" />
+                <Skeleton className="ml-auto h-3 w-10 rounded" />
+                <Skeleton className="ml-auto h-3 w-16 rounded" />
+                <div />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : !localDirs?.length ? (
+        <div className="flex flex-col items-center">
+          <Empty title="还没有添加音乐目录" className="pb-4" />
+          <Button color="primary" variant="flat" startContent={<RiFolderAddLine size={18} />} onPress={addDirectory}>
+            添加目录
+          </Button>
+        </div>
+      ) : !list.length ? (
+        <Empty title="目录中未找到音乐文件" />
+      ) : filtered.length === 0 ? (
+        <Empty title="没有符合条件的歌曲" />
       ) : (
         <div className="relative">
           <div
