@@ -34,6 +34,13 @@ import { useBatchMatchLyrics, type MatchOptions } from "./use-batch-match-lyrics
 const rowHeight = 42;
 const gridCols = "grid-cols-[40px_minmax(0,1fr)_100px_100px_100px_100px_40px]";
 const skeletonRows = 10;
+const dirNameCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
+const getDirName = (p: string) => {
+  const trimmed = p.replace(/[\\/]+$/, "");
+  const parts = trimmed.split(/[/\\]/);
+  return parts[parts.length - 1] || trimmed;
+};
 
 const LocalMusicPage = () => {
   const localDirs = useSettings(s => s.localMusicDirs);
@@ -83,7 +90,7 @@ const LocalMusicPage = () => {
 
   const confirmAddByDirs = (selectedDirs: string[]) => {
     const dirSet = new Set(selectedDirs);
-    addSongsToPlaylist(list.filter(i => dirSet.has(i.dir)));
+    addSongsToPlaylist(orderedList.filter(i => dirSet.has(i.dir)));
   };
 
   // 批量操作模式：行首复选框，顶部按钮作用于已勾选项
@@ -122,11 +129,26 @@ const LocalMusicPage = () => {
     };
   }, [localDirs]);
 
+  // 目录按名称排序展示（拼音/数字自然顺序），同名时按完整路径；设置中仍保留添加顺序
+  const sortedDirs = useMemo(
+    () =>
+      (localDirs || [])
+        .map(dir => ({ dir, name: getDirName(dir) }))
+        .toSorted((a, b) => dirNameCollator.compare(a.name, b.name) || dirNameCollator.compare(a.dir, b.dir)),
+    [localDirs],
+  );
+
+  // 歌曲按所属目录的排序先后排列，同一目录内保持扫描顺序
+  const orderedList = useMemo(() => {
+    const rank = new Map(sortedDirs.map((d, i) => [d.dir, i]));
+    return list.toSorted((a, b) => (rank.get(a.dir) ?? Infinity) - (rank.get(b.dir) ?? Infinity));
+  }, [list, sortedDirs]);
+
   const filtered = useMemo(() => {
-    return list
+    return orderedList
       .filter(item => (selectedDir === "all" ? true : item.dir === selectedDir))
       .filter(item => (keyword ? item.title.toLowerCase().includes(keyword.toLowerCase()) : true));
-  }, [list, selectedDir, keyword]);
+  }, [orderedList, selectedDir, keyword]);
 
   const exitSelectMode = () => {
     setSelectMode(false);
@@ -166,18 +188,12 @@ const LocalMusicPage = () => {
 
   const toFileUrl = (p: string) => `file://${p.replace(/\\/g, "/")}`;
 
-  const getDirName = (p: string) => {
-    const trimmed = p.replace(/[\\/]+$/, "");
-    const parts = trimmed.split(/[/\\]/);
-    return parts[parts.length - 1] || trimmed;
-  };
-
   // 按已配置目录统计歌曲数，供添加弹窗勾选；保留无歌曲目录便于用户知晓为空
   const dirOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of list) counts.set(item.dir, (counts.get(item.dir) || 0) + 1);
-    return (localDirs || []).map(dir => ({ dir, name: getDirName(dir), count: counts.get(dir) || 0 }));
-  }, [list, localDirs]);
+    return sortedDirs.map(d => ({ ...d, count: counts.get(d.dir) || 0 }));
+  }, [list, sortedDirs]);
 
   const rowVirtualizer = useVirtualizer({
     count: filtered.length,
@@ -219,7 +235,7 @@ const LocalMusicPage = () => {
 
   const playAll = async () => {
     await usePlayList.getState().playList(
-      list.map(i => ({
+      orderedList.map(i => ({
         type: "audio" as const,
         source: "local" as const,
         id: i.id,
@@ -520,10 +536,7 @@ const LocalMusicPage = () => {
                 color: "primary",
                 hideSelectedIcon: true,
               }}
-              items={[
-                { key: "all", label: "全部目录" },
-                ...(localDirs || []).map(dir => ({ key: dir, label: getDirName(dir) })),
-              ]}
+              items={[{ key: "all", label: "全部目录" }, ...sortedDirs.map(d => ({ key: d.dir, label: d.name }))]}
               selectedKeys={[selectedDir]}
               onSelectionChange={keys => {
                 const v = Array.from(keys as Set<string>)[0];
