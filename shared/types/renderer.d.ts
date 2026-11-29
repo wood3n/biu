@@ -104,6 +104,10 @@ declare global {
     setDesktopLyricsBounds: (bounds: { x?: number; y?: number; width?: number }) => void;
     /** 显示主窗口并打开桌面歌词设置 */
     openDesktopLyricsSettings: () => void;
+    /** 桌面歌词窗口调用：显示主窗口并打开全屏播放页 */
+    openFullScreenPlayerFromDesktopLyrics: () => void;
+    /** 主窗口监听：收到桌面歌词的请求时打开全屏播放页 */
+    onOpenFullScreenPlayer: (cb: VoidFunction) => VoidFunction;
     /** 监听桌面歌词状态变化 */
     onDesktopLyricsStateChange: (cb: (state: DesktopLyricsState) => void) => VoidFunction;
     /** 最小化窗口 */

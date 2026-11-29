@@ -3,6 +3,7 @@ import { ipcMain } from "electron";
 import {
   getDesktopLyricsState,
   openDesktopLyricsSettings,
+  openFullScreenPlayerFromDesktopLyrics,
   setDesktopLyricsBounds,
   setDesktopLyricsIgnoreMouse,
   toggleDesktopLyrics,
@@ -25,6 +26,10 @@ export function registerDesktopLyricsHandlers() {
 
   ipcMain.on(channel.desktopLyrics.openSettings, () => {
     openDesktopLyricsSettings();
+  });
+
+  ipcMain.on(channel.desktopLyrics.openPlayer, () => {
+    openFullScreenPlayerFromDesktopLyrics();
   });
 
   ipcMain.on(channel.desktopLyrics.setBounds, (_, bounds: { x?: number; y?: number; width?: number }) => {

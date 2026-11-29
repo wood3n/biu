@@ -255,6 +255,12 @@ const DesktopLyrics = () => {
     setHovered(false);
   };
 
+  // 双击歌词区域打开主窗口的全屏播放页；按钮与调宽手柄除外
+  const handleDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).closest(`[${NO_DRAG_ATTR}]`)) return;
+    window.electron.openFullScreenPlayerFromDesktopLyrics();
+  };
+
   const playModeItem = PLAY_MODE_LIST.find(item => item.value === playMode) ?? PLAY_MODE_LIST[0];
 
   const showChrome = hovered && !locked;
@@ -265,6 +271,7 @@ const DesktopLyrics = () => {
       onMouseEnter={handleMouseMove}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
+      onDoubleClick={handleDoubleClick}
       {...handlers("move")}
     >
       <style>{LINE_ANIMATION_CSS}</style>

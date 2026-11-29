@@ -237,16 +237,26 @@ export function updateDesktopLyricsConfig(patch: DesktopLyricsConfigPatch) {
   return getDesktopLyricsState();
 }
 
-/** 显示主窗口并跳转到桌面歌词设置 */
-export function openDesktopLyricsSettings() {
+/** 显示并聚焦主窗口，不可用时返回 null */
+function showMainWindow() {
   const win = getMainWindow();
-  if (!isAlive(win)) return;
+  if (!isAlive(win)) return null;
   // 与托盘点击一致：迷你模式下先退出迷你窗口
   destroyMiniPlayer();
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
-  win.webContents.send(channel.router.navigate, "/settings?tab=desktop-lyrics");
+  return win;
+}
+
+/** 显示主窗口并跳转到桌面歌词设置 */
+export function openDesktopLyricsSettings() {
+  showMainWindow()?.webContents.send(channel.router.navigate, "/settings?tab=desktop-lyrics");
+}
+
+/** 显示主窗口并打开全屏播放页 */
+export function openFullScreenPlayerFromDesktopLyrics() {
+  showMainWindow()?.webContents.send(channel.desktopLyrics.openPlayer);
 }
 
 /** 锁定状态下，渲染端悬停在解锁按钮上时临时恢复鼠标事件 */

@@ -90,6 +90,8 @@ export const channel = {
     setIgnoreMouse: "desktop-lyrics:set-ignore-mouse",
     setBounds: "desktop-lyrics:set-bounds",
     openSettings: "desktop-lyrics:open-settings",
+    /** 歌词窗口 -> 主进程：请求打开全屏播放；主进程 -> 主窗口：执行打开 */
+    openPlayer: "desktop-lyrics:open-player",
     stateChanged: "desktop-lyrics:state-changed",
   },
   window: {

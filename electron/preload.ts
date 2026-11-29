@@ -189,6 +189,12 @@ const api: ElectronAPI = {
   setDesktopLyricsIgnoreMouse: ignore => ipcRenderer.send(channel.desktopLyrics.setIgnoreMouse, ignore),
   setDesktopLyricsBounds: bounds => ipcRenderer.send(channel.desktopLyrics.setBounds, bounds),
   openDesktopLyricsSettings: () => ipcRenderer.send(channel.desktopLyrics.openSettings),
+  openFullScreenPlayerFromDesktopLyrics: () => ipcRenderer.send(channel.desktopLyrics.openPlayer),
+  onOpenFullScreenPlayer: cb => {
+    const handler = () => cb();
+    ipcRenderer.on(channel.desktopLyrics.openPlayer, handler);
+    return () => ipcRenderer.removeListener(channel.desktopLyrics.openPlayer, handler);
+  },
   onDesktopLyricsStateChange: cb => {
     const handler = (_: Electron.IpcRendererEvent, state: DesktopLyricsState) => cb(state);
     ipcRenderer.on(channel.desktopLyrics.stateChanged, handler);
