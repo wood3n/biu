@@ -3,6 +3,8 @@ import { useCallback, useRef, useState } from "react";
 import { addToast } from "@heroui/react";
 import PQueue from "p-queue";
 
+import { pickNeteaseLyrics } from "@/common/utils/lyrics";
+
 import type { BatchResultItem } from "./batch-result";
 
 import {
@@ -117,7 +119,7 @@ async function loadLyric(scored: ScoredCandidate): Promise<string> {
   const c = scored.candidate;
   if (c.lyric) return c.lyric;
   const res = await safe(() => window.electron.getNeteaseLyrics({ id: c.id }), undefined);
-  return res?.lrc?.lyric?.trim() || res?.klyric?.lyric?.trim() || "";
+  return pickNeteaseLyrics(res).lyrics;
 }
 
 /** 按排名依次拉歌词并做轴校验，返回第一个通过的 */

@@ -16,7 +16,7 @@ import clsx from "classnames";
 
 import { getPlayModeList, SEEK_STEP } from "@/common/constants/audio";
 import { getColorPreset } from "@/common/constants/desktop-lyrics";
-import { buildTranslationMap, findActiveLyricIndex, getLyricLineProgress } from "@/common/utils/lyrics";
+import { createTranslationLookup, findActiveLyricIndex, getLyricSweep } from "@/common/utils/lyrics";
 import { useDesktopLyrics } from "@/store/desktop-lyrics";
 
 import { useLyricsReceiver } from "./use-lyrics-receiver";
@@ -28,6 +28,8 @@ const PLAY_MODE_LIST = getPlayModeList(16);
 const LOCKED_HOVER_TIMEOUT = 1500;
 /** 长句自动缩小字号的下限比例 */
 const MIN_FIT_RATIO = 0.6;
+/** 卡拉OK高亮边缘的羽化宽度，相对字号的比例 */
+const SWEEP_FEATHER_RATIO = 0.35;
 
 /** 换行动画：新句从第二行位置升上来，旧句向上淡出，第二行随后浮现 */
 const LINE_ANIMATION_CSS = `
@@ -139,10 +141,13 @@ const DesktopLyrics = () => {
   useEffect(() => init(), [init]);
 
   const lyrics = useMemo(() => content?.lyrics ?? [], [content]);
-  const translationMap = useMemo(() => buildTranslationMap(content?.translatedLyrics ?? []), [content]);
+  const findTranslation = useMemo(() => createTranslationLookup(content?.translatedLyrics ?? []), [content]);
   const color = getColorPreset(colorPreset);
 
-  /** 计算当前行与行内进度：进度直接写入 CSS 变量，避免逐帧触发 React 渲染 */
+  /** 高亮羽化宽度（px），由渲染时的字号决定，供逐帧计算使用 */
+  const featherRef = useRef(0);
+
+  /** 计算当前行与扫描位置：位置（px）直接写入 CSS 变量，避免逐帧触发 React 渲染 */
   const tick = useCallback(() => {
     const ms = getCurrentTime() * 1000 + (content?.offset ?? 0);
     // 第一句开始前视为 -1，显示曲名
@@ -153,8 +158,20 @@ const DesktopLyrics = () => {
       setActiveIndex(index);
     }
 
-    const progress = index >= 0 ? getLyricLineProgress(lyrics, index, ms, durationMs) : 0;
-    progressElRef.current?.style.setProperty("--p", progress.toFixed(4));
+    const el = progressElRef.current;
+    if (!el) return;
+    const width = el.offsetWidth;
+    let x = 0;
+    if (index >= 0 && width > 0) {
+      const { wordIndex, progress } = getLyricSweep(lyrics, index, ms, durationMs);
+      // 逐字歌词按每个字的实际位置扫描；字元素与 words 一一对应
+      const wordEl = wordIndex >= 0 ? (el.children[wordIndex] as HTMLElement | undefined) : undefined;
+      x = wordEl ? wordEl.offsetLeft + wordEl.offsetWidth * progress : width * progress;
+    }
+    // 线性映射到 [-F, width + F]，使起点完全未唱、终点完全唱完，且羽化过渡连续
+    const feather = featherRef.current;
+    const pos = width > 0 ? (Math.min(width, Math.max(0, x)) / width) * (width + feather * 2) - feather : -feather;
+    el.style.setProperty("--x", `${pos.toFixed(1)}px`);
   }, [content, durationMs, getCurrentTime, lyrics]);
 
   useEffect(() => {
@@ -171,7 +188,7 @@ const DesktopLyrics = () => {
 
   const title = content?.title;
   const activeLine = activeIndex >= 0 ? lyrics[activeIndex] : undefined;
-  const translation = activeLine && showTranslation ? translationMap.get(activeLine.time) : undefined;
+  const translation = activeLine && showTranslation ? findTranslation(activeLine.time) : undefined;
 
   let mainText: string;
   let subText = "";
@@ -193,6 +210,9 @@ const DesktopLyrics = () => {
   const isSubTranslation = Boolean(activeLine && translation);
   const main = useFitFontSize(mainText, fontSize);
   const sub = useFitFontSize(subText, Math.round(fontSize * 0.7));
+  const activeWords = activeLine?.words;
+  const feather = Math.max(4, Math.round(main.fitted * SWEEP_FEATHER_RATIO));
+  featherRef.current = feather;
 
   const playId = content?.playId ?? "";
   const mainKey = `${playId}-${activeIndex}`;
@@ -331,9 +351,9 @@ const DesktopLyrics = () => {
               main.measureRef.current = node;
               progressElRef.current = node;
             }}
-            className="desktop-lyrics-animated inline-block max-w-full overflow-hidden align-top text-ellipsis"
+            className="desktop-lyrics-animated relative inline-block max-w-full overflow-hidden align-top text-ellipsis"
             style={{
-              backgroundImage: `linear-gradient(to right, ${color.played} calc(var(--p, 0) * 100%), ${color.base} calc(var(--p, 0) * 100%))`,
+              backgroundImage: `linear-gradient(to right, ${color.played} calc(var(--x, -9999px) - ${feather}px), ${color.base} calc(var(--x, -9999px) + ${feather}px))`,
               WebkitBackgroundClip: "text",
               backgroundClip: "text",
               color: "transparent",
@@ -341,7 +361,7 @@ const DesktopLyrics = () => {
               animation: `desktop-lyrics-main-in 460ms ${LINE_EASING}`,
             }}
           >
-            {mainText}
+            {activeWords?.length ? activeWords.map((word, i) => <span key={i}>{word.text}</span>) : mainText}
           </span>
         </div>
         <div

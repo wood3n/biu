@@ -76,6 +76,10 @@ interface GetLyricsByNeteaseResponse {
   tlyric?: NeteaseKlyric;
   /** 歌词发音，一些日语等歌曲会有 */
   romalrc?: NeteaseKlyric;
+  /** 逐字歌词：`[行开始,行时长](字开始,字时长,0)字...`，仅部分歌曲提供 */
+  yrc?: NeteaseKlyric;
+  /** 与 yrc 时间对齐的翻译歌词（LRC） */
+  ytlrc?: NeteaseKlyric;
   code?: number;
 }
 
@@ -129,9 +133,19 @@ interface LyricsPreference {
   showTranslation: boolean;
 }
 
+interface LyricWord {
+  /** 开始时间（毫秒） */
+  time: number;
+  /** 持续时长（毫秒） */
+  duration: number;
+  text: string;
+}
+
 interface LyricLine {
   time: number;
   text: string;
+  /** 逐字时间（Enhanced LRC / 网易云 yrc），各字 text 拼接等于整行 text */
+  words?: LyricWord[];
 }
 
 interface MusicLyrics {

@@ -5,7 +5,7 @@ import { RiTBoxLine } from "@remixicon/react";
 import clsx from "classnames";
 import { useShallow } from "zustand/react/shallow";
 
-import { buildTranslationMap, findActiveLyricIndex } from "@/common/utils/lyrics";
+import { createTranslationLookup, findActiveLyricIndex } from "@/common/utils/lyrics";
 import { useCurrentLyrics } from "@/store/current-lyrics";
 import { usePlayProgress } from "@/store/play-progress";
 
@@ -46,7 +46,7 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
   // 挂载期间声明使用当前歌词，切歌时由 store 负责加载
   useEffect(() => useCurrentLyrics.getState().acquire(), []);
 
-  const translationMap = useMemo(() => buildTranslationMap(translatedLyrics), [translatedLyrics]);
+  const findTranslation = useMemo(() => createTranslationLookup(translatedLyrics), [translatedLyrics]);
 
   const activeIndex = useMemo(() => findActiveLyricIndex(lyrics, currentMs), [currentMs, lyrics]);
 
@@ -119,7 +119,7 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
 
   const renderLine = (line: LyricLine, index: number) => {
     const isActive = index === activeIndex;
-    const translation = translationMap.get(line.time);
+    const translation = findTranslation(line.time);
     const activeWeight = isActive ? "font-extrabold" : "font-normal";
     const activeShadow = isActive ? activeTextBase : "";
 
