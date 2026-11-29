@@ -28,17 +28,19 @@ const SettingRow = ({
 );
 
 const DesktopLyricsSettings = () => {
-  const { visible, locked, fontSize, colorPreset, showTranslation, toggle, update } = useDesktopLyrics(
-    useShallow(s => ({
-      visible: s.visible,
-      locked: s.locked,
-      fontSize: s.fontSize,
-      colorPreset: s.colorPreset,
-      showTranslation: s.showTranslation,
-      toggle: s.toggle,
-      update: s.update,
-    })),
-  );
+  const { visible, locked, fontSize, colorPreset, showTranslation, hideOnFullScreen, toggle, update } =
+    useDesktopLyrics(
+      useShallow(s => ({
+        visible: s.visible,
+        locked: s.locked,
+        fontSize: s.fontSize,
+        colorPreset: s.colorPreset,
+        showTranslation: s.showTranslation,
+        hideOnFullScreen: s.hideOnFullScreen,
+        toggle: s.toggle,
+        update: s.update,
+      })),
+    );
 
   // 拖动滑块时只更新本地值，松手后再通知主进程调整窗口
   const [draftFontSize, setDraftFontSize] = useState(fontSize);
@@ -53,6 +55,13 @@ const DesktopLyricsSettings = () => {
       </SettingRow>
       <SettingRow title="锁定" description="锁定后鼠标可穿透歌词窗口，悬停时显示解锁按钮">
         <Switch disableAnimation isSelected={locked} onValueChange={v => void update({ locked: v })} />
+      </SettingRow>
+      <SettingRow title="全屏时隐藏" description="其他应用或 Biu 窗口全屏时自动隐藏，退出全屏后恢复">
+        <Switch
+          disableAnimation
+          isSelected={hideOnFullScreen}
+          onValueChange={v => void update({ hideOnFullScreen: v })}
+        />
       </SettingRow>
 
       <Divider />

@@ -8,6 +8,7 @@ export const defaultDesktopLyricsSettings: DesktopLyricsSettings = {
   fontSize: 34,
   colorPreset: "theme",
   showTranslation: true,
+  hideOnFullScreen: true,
 };
 
 /** 工具栏高度 + 上下留白（像素），与渲染端布局保持一致 */

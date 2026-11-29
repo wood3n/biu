@@ -11,12 +11,14 @@ declare global {
     colorPreset: DesktopLyricsColorPreset;
     /** 有翻译时第二行显示翻译，否则显示下一句 */
     showTranslation: boolean;
+    /** 其他应用或 Biu 窗口全屏时隐藏 */
+    hideOnFullScreen: boolean;
     bounds?: { x: number; y: number; width: number; height: number };
   }
 
   /** 渲染端可修改的配置项 */
   type DesktopLyricsConfigPatch = Partial<
-    Pick<DesktopLyricsSettings, "locked" | "fontSize" | "colorPreset" | "showTranslation">
+    Pick<DesktopLyricsSettings, "locked" | "fontSize" | "colorPreset" | "showTranslation" | "hideOnFullScreen">
   >;
 
   /** 渲染端可见的桌面歌词状态 */

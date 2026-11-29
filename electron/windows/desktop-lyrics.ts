@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import isDev from "electron-is-dev";
 import log from "electron-log";
 import path from "node:path";
@@ -14,6 +14,7 @@ import {
 import { channel } from "../ipc/channel";
 import { destroyMiniPlayer } from "../mini-player";
 import { desktopLyricsStore, getDesktopLyricsSnapshot } from "../store";
+import { isForegroundFullScreenOnSameMonitor } from "./fullscreen-detect";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,17 +22,22 @@ const __dirname = path.dirname(__filename);
 const DEFAULT_WIDTH = 900;
 /** 默认位置距屏幕工作区底部的距离 */
 const DEFAULT_BOTTOM_GAP = 80;
+/** 全屏检测轮询间隔 */
+const FULLSCREEN_POLL_INTERVAL = 1000;
 
 let lyricsWindow: BrowserWindow | null = null;
 let getMainWindow: () => BrowserWindow | null = () => null;
 let saveBoundsTimer: NodeJS.Timeout | null = null;
 const stateListeners = new Set<(state: DesktopLyricsState) => void>();
+/** 因全屏而临时隐藏 */
+let suppressed = false;
+let fullScreenPollTimer: NodeJS.Timeout | null = null;
 
 const isAlive = (win: BrowserWindow | null): win is BrowserWindow => Boolean(win && !win.isDestroyed());
 
 export function getDesktopLyricsState(): DesktopLyricsState {
-  const { visible, locked, fontSize, colorPreset, showTranslation } = getDesktopLyricsSnapshot();
-  return { visible, locked, fontSize, colorPreset, showTranslation };
+  const { visible, locked, fontSize, colorPreset, showTranslation, hideOnFullScreen } = getDesktopLyricsSnapshot();
+  return { visible, locked, fontSize, colorPreset, showTranslation, hideOnFullScreen };
 }
 
 /** 订阅状态变化（如托盘菜单刷新），返回取消订阅函数 */
@@ -100,6 +106,58 @@ function applyLocked(locked: boolean) {
   lyricsWindow.setIgnoreMouseEvents(locked, locked ? { forward: true } : undefined);
 }
 
+/** 当前是否有全屏内容：Biu 窗口全屏 / 其他应用全屏（仅 Windows） */
+function isFullScreenActive() {
+  const main = getMainWindow();
+  if (isAlive(main) && main.isFocused() && main.isFullScreen()) return true;
+  return (
+    process.platform === "win32" &&
+    isAlive(lyricsWindow) &&
+    isForegroundFullScreenOnSameMonitor(lyricsWindow.getNativeWindowHandle())
+  );
+}
+
+/** 按全屏状态隐藏/恢复歌词窗口，不改变保存的显示状态 */
+function refreshFullScreenSuppression() {
+  if (!isAlive(lyricsWindow)) return;
+  const next = getDesktopLyricsSnapshot().hideOnFullScreen && isFullScreenActive();
+  if (next === suppressed) return;
+  suppressed = next;
+  if (next) {
+    lyricsWindow.hide();
+  } else {
+    lyricsWindow.showInactive();
+  }
+}
+
+function onAnyWindowFocusChange() {
+  refreshFullScreenSuppression();
+}
+
+/** 歌词窗口存在且开启「全屏时隐藏」时轮询；焦点变化即时刷新 */
+function syncFullScreenWatcher() {
+  const shouldWatch = isAlive(lyricsWindow) && getDesktopLyricsSnapshot().hideOnFullScreen;
+  if (shouldWatch && !fullScreenPollTimer) {
+    fullScreenPollTimer = setInterval(refreshFullScreenSuppression, FULLSCREEN_POLL_INTERVAL);
+    app.on("browser-window-focus", onAnyWindowFocusChange);
+    app.on("browser-window-blur", onAnyWindowFocusChange);
+  } else if (!shouldWatch && fullScreenPollTimer) {
+    clearInterval(fullScreenPollTimer);
+    fullScreenPollTimer = null;
+    app.off("browser-window-focus", onAnyWindowFocusChange);
+    app.off("browser-window-blur", onAnyWindowFocusChange);
+  }
+  refreshFullScreenSuppression();
+}
+
+/** macOS 全屏应用位于独立空间，是否在其上显示由该选项控制 */
+function applyMacFullScreenVisibility() {
+  if (process.platform !== "darwin" || !isAlive(lyricsWindow)) return;
+  lyricsWindow.setVisibleOnAllWorkspaces(true, {
+    visibleOnFullScreen: !getDesktopLyricsSnapshot().hideOnFullScreen,
+  });
+}
+
 function createWindow() {
   const { fontSize, locked } = getDesktopLyricsSnapshot();
   const bounds = resolveBounds(fontSize);
@@ -129,11 +187,9 @@ function createWindow() {
     },
   });
 
-  // 置于全屏应用之上
+  // 置于全屏应用之上；开启「全屏时隐藏」时由全屏检测临时隐藏
   lyricsWindow.setAlwaysOnTop(true, "screen-saver");
-  if (process.platform === "darwin") {
-    lyricsWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  }
+  applyMacFullScreenVisibility();
 
   lyricsWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
@@ -155,8 +211,8 @@ function createWindow() {
   }
 
   lyricsWindow.once("ready-to-show", () => {
-    // 不抢占当前应用焦点
-    lyricsWindow?.showInactive();
+    // 不抢占当前应用焦点；全屏期间先不显示，退出全屏时由检测恢复
+    if (!suppressed) lyricsWindow?.showInactive();
   });
 
   lyricsWindow.on("move", scheduleSaveBounds);
@@ -164,9 +220,12 @@ function createWindow() {
 
   lyricsWindow.on("closed", () => {
     lyricsWindow = null;
+    suppressed = false;
+    syncFullScreenWatcher();
   });
 
   applyLocked(locked);
+  syncFullScreenWatcher();
 
   const indexPath = path.resolve(__dirname, "../dist/web/index.html");
   lyricsWindow.loadFile(indexPath, { hash: "desktop-lyrics" });
@@ -187,7 +246,7 @@ function showDesktopLyrics() {
   desktopLyricsStore.set("visible", true);
   if (!isAlive(lyricsWindow)) {
     createWindow();
-  } else {
+  } else if (!suppressed) {
     lyricsWindow.showInactive();
   }
   broadcastState();
@@ -231,6 +290,12 @@ export function updateDesktopLyricsConfig(patch: DesktopLyricsConfigPatch) {
 
   if (typeof patch.showTranslation === "boolean") {
     desktopLyricsStore.set("showTranslation", patch.showTranslation);
+  }
+
+  if (typeof patch.hideOnFullScreen === "boolean") {
+    desktopLyricsStore.set("hideOnFullScreen", patch.hideOnFullScreen);
+    applyMacFullScreenVisibility();
+    syncFullScreenWatcher();
   }
 
   broadcastState();
@@ -293,4 +358,6 @@ export function destroyDesktopLyricsWindow() {
     lyricsWindow.destroy();
   }
   lyricsWindow = null;
+  suppressed = false;
+  syncFullScreenWatcher();
 }
