@@ -1,23 +1,28 @@
 import { useCallback, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger, Slider } from "@heroui/react";
-import { RiTimeLine } from "@remixicon/react";
+import { RiResetLeftLine, RiSlowDownLine, RiSpeedUpLine, RiTimeLine } from "@remixicon/react";
+import clsx from "classnames";
 
 import IconButton from "../icon-button";
+import { LYRICS_OFFSET_LIMIT, LYRICS_OFFSET_STEP, normalizeLyricsOffset } from "./offset";
+
+/** 微调按钮每次调整量（毫秒） */
+const NUDGE_MS = 100;
+
+const formatSeconds = (ms: number) => `${ms > 0 ? "+" : ms < 0 ? "-" : ""}${(Math.abs(ms) / 1000).toFixed(2)}s`;
 
 interface OffsetControlProps {
   value: number;
-  min?: number;
-  max?: number;
   onChange: (next: number) => void;
   onOpenChange?: (open: boolean) => void;
 }
 
-const formatLabel = (ms: number) => (ms >= 0 ? `+${ms}` : `${ms}`);
+const nudgeClass = "bg-foreground/10 text-foreground hover:bg-foreground/20 min-w-0 rounded-full";
 
-const OffsetControl = ({ value, min = -5000, max = 5000, onChange, onOpenChange }: OffsetControlProps) => {
+const OffsetControl = ({ value, onChange, onOpenChange }: OffsetControlProps) => {
   const [open, setOpen] = useState(false);
-  const step = 50;
+  const isAdjusted = value !== 0;
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
@@ -27,9 +32,11 @@ const OffsetControl = ({ value, min = -5000, max = 5000, onChange, onOpenChange 
     [onOpenChange],
   );
 
+  const nudge = (delta: number) => onChange(normalizeLyricsOffset(value + delta));
+
   return (
     <Popover
-      placement="right"
+      placement="left"
       showArrow={false}
       shouldCloseOnBlur={false}
       disableAnimation
@@ -41,31 +48,67 @@ const OffsetControl = ({ value, min = -5000, max = 5000, onChange, onOpenChange 
         <IconButton
           size="sm"
           variant="light"
-          aria-label="调整歌词偏移"
-          className="bg-foreground/20 text-foreground hover:bg-foreground/30 min-w-0 rounded-full text-xs font-semibold"
+          aria-label="歌词偏移"
+          className="bg-foreground/20 text-foreground hover:bg-foreground/30 relative min-w-0 overflow-visible rounded-full text-xs font-semibold"
         >
           <RiTimeLine size={16} />
+          {/* 本曲已调整偏移时显示圆点 */}
+          {isAdjusted && <span className="bg-primary absolute top-0 right-0 h-2 w-2 rounded-full" />}
         </IconButton>
       </PopoverTrigger>
-      <PopoverContent className="px-3 py-2">
-        <div className="flex flex-col items-center gap-2">
+      <PopoverContent className="px-3 py-3">
+        <div className="flex w-56 flex-col items-center gap-3">
+          <div className="flex w-full items-center justify-between">
+            <IconButton
+              aria-label="歌词延后"
+              tooltip="-0.1s"
+              className={nudgeClass}
+              isDisabled={value <= -LYRICS_OFFSET_LIMIT}
+              onPress={() => nudge(-NUDGE_MS)}
+            >
+              <RiSlowDownLine size={16} />
+            </IconButton>
+            <div className="flex items-center gap-1">
+              <span
+                className={clsx(
+                  "font-mono text-sm font-bold tabular-nums",
+                  isAdjusted ? "text-primary" : "text-foreground/60",
+                )}
+              >
+                {formatSeconds(value)}
+              </span>
+              <IconButton
+                aria-label="重置偏移"
+                className={clsx("h-6 w-6 min-w-0", !isAdjusted && "invisible")}
+                onPress={() => onChange(0)}
+              >
+                <RiResetLeftLine size={14} />
+              </IconButton>
+            </div>
+            <IconButton
+              aria-label="歌词提前"
+              tooltip="+0.1s"
+              className={nudgeClass}
+              isDisabled={value >= LYRICS_OFFSET_LIMIT}
+              onPress={() => nudge(NUDGE_MS)}
+            >
+              <RiSpeedUpLine size={16} />
+            </IconButton>
+          </div>
           <Slider
-            aria-label="调整歌词偏移"
-            minValue={min}
-            maxValue={max}
-            step={step}
+            aria-label="歌词偏移"
+            minValue={-LYRICS_OFFSET_LIMIT}
+            maxValue={LYRICS_OFFSET_LIMIT}
+            step={LYRICS_OFFSET_STEP}
             value={value}
+            fillOffset={0}
+            marks={[{ value: 0, label: "" }]}
             onChange={v => onChange(v as number)}
             size="sm"
             color="primary"
-            orientation="vertical"
-            className="h-32"
-            classNames={{
-              track: "w-1",
-              thumb: "after:hidden",
-            }}
+            className="w-full"
+            classNames={{ thumb: "after:hidden" }}
           />
-          <span className="text-foreground/60 text-[10px] font-bold whitespace-nowrap">{formatLabel(value)} ms</span>
         </div>
       </PopoverContent>
     </Popover>

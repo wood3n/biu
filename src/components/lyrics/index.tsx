@@ -190,6 +190,9 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
             <div className="pointer-events-auto">
               <IconButton
                 type="button"
+                aria-label="搜索歌词"
+                tooltip="搜索歌词"
+                tooltipProps={{ placement: "left" }}
                 onPress={onOpenSearch}
                 className="bg-foreground/20 text-foreground hover:bg-foreground/30 min-w-0 rounded-full text-xs font-semibold"
               >
