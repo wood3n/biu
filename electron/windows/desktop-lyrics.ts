@@ -12,6 +12,7 @@ import {
 } from "@shared/settings/desktop-lyrics";
 
 import { channel } from "../ipc/channel";
+import { destroyMiniPlayer } from "../mini-player";
 import { desktopLyricsStore } from "../store";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -234,6 +235,18 @@ export function updateDesktopLyricsConfig(patch: DesktopLyricsConfigPatch) {
 
   broadcastState();
   return getDesktopLyricsState();
+}
+
+/** 显示主窗口并跳转到桌面歌词设置 */
+export function openDesktopLyricsSettings() {
+  const win = getMainWindow();
+  if (!isAlive(win)) return;
+  // 与托盘点击一致：迷你模式下先退出迷你窗口
+  destroyMiniPlayer();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  win.webContents.send(channel.router.navigate, "/settings?tab=desktop-lyrics");
 }
 
 /** 锁定状态下，渲染端悬停在解锁按钮上时临时恢复鼠标事件 */

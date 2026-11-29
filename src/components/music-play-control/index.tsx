@@ -9,12 +9,9 @@ import {
   RiSkipForwardFill,
 } from "@remixicon/react";
 
+import { SEEK_STEP } from "@/common/constants/audio";
 import IconButton from "@/components/icon-button";
 import { usePlayList } from "@/store/play-list";
-import { usePlayProgress } from "@/store/play-progress";
-
-/** 快进/回退步长（秒） */
-const SEEK_STEP = 5;
 
 const MusicPlayControl = () => {
   const prev = usePlayList(state => state.prev);
@@ -22,21 +19,10 @@ const MusicPlayControl = () => {
   const list = usePlayList(state => state.list);
   const togglePlay = usePlayList(state => state.togglePlay);
   const isPlaying = usePlayList(state => state.isPlaying);
-  const seek = usePlayList(state => state.seek);
+  const seekBy = usePlayList(state => state.seekBy);
 
   const isEmptyPlayList = list.length === 0;
   const isSingle = list.length === 1;
-
-  // 基于当前播放进度增减偏移，下限 0、上限总时长
-  const seekBy = (delta: number) => {
-    if (isEmptyPlayList) return;
-    const cur = usePlayProgress.getState().currentTime || 0;
-    const dur = usePlayList.getState().duration;
-    let nextTime = cur + delta;
-    if (nextTime < 0) nextTime = 0;
-    if (typeof dur === "number" && Number.isFinite(dur) && nextTime > dur) nextTime = dur;
-    seek(nextTime);
-  };
 
   return (
     <div className="flex items-center justify-center space-x-5">

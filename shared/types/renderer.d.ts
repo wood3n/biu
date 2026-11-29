@@ -96,6 +96,8 @@ declare global {
     setDesktopLyricsIgnoreMouse: (ignore: boolean) => void;
     /** 移动桌面歌词窗口或调整其宽度 */
     setDesktopLyricsBounds: (bounds: { x?: number; y?: number; width?: number }) => void;
+    /** 显示主窗口并打开桌面歌词设置 */
+    openDesktopLyricsSettings: () => void;
     /** 监听桌面歌词状态变化 */
     onDesktopLyricsStateChange: (cb: (state: DesktopLyricsState) => void) => VoidFunction;
     /** 最小化窗口 */

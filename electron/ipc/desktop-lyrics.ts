@@ -2,6 +2,7 @@ import { ipcMain } from "electron";
 
 import {
   getDesktopLyricsState,
+  openDesktopLyricsSettings,
   setDesktopLyricsBounds,
   setDesktopLyricsIgnoreMouse,
   toggleDesktopLyrics,
@@ -20,6 +21,10 @@ export function registerDesktopLyricsHandlers() {
 
   ipcMain.on(channel.desktopLyrics.setIgnoreMouse, (_, ignore: boolean) => {
     setDesktopLyricsIgnoreMouse(Boolean(ignore));
+  });
+
+  ipcMain.on(channel.desktopLyrics.openSettings, () => {
+    openDesktopLyricsSettings();
   });
 
   ipcMain.on(channel.desktopLyrics.setBounds, (_, bounds: { x?: number; y?: number; width?: number }) => {

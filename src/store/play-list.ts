@@ -106,6 +106,8 @@ interface Action {
   togglePlayMode: () => void;
   setRate: (rate: number) => void; // 0.5-2.0
   seek: (s: number) => void;
+  /** 基于当前进度增减（秒），限制在 [0, duration] */
+  seekBy: (delta: number) => void;
   setShouldKeepPagesOrderInRandomPlayMode: (shouldKeep: boolean) => void;
 
   init: VoidFunction;
@@ -483,7 +485,7 @@ export const usePlayList = create<State & Action>()(
                 updateMediaSession({
                   title: playItem.title,
                   artist: playItem.ownerName,
-                  cover: playItem.pageCover,
+                  cover: playItem.pageCover ?? playItem.cover,
                 });
               }
             }
@@ -529,6 +531,14 @@ export const usePlayList = create<State & Action>()(
           if (audio) {
             audio.currentTime = s;
           }
+        },
+        seekBy: delta => {
+          if (!get().list?.length) return;
+          const cur = usePlayProgress.getState().currentTime || 0;
+          const dur = get().duration;
+          let nextTime = Math.max(0, cur + delta);
+          if (typeof dur === "number" && Number.isFinite(dur) && nextTime > dur) nextTime = dur;
+          get().seek(nextTime);
         },
         togglePlay: async () => {
           if (!get().list?.length) {
@@ -1071,6 +1081,12 @@ usePlayList.subscribe(async (state, prevState) => {
         if (shouldReportPlayRecord(playItem)) {
           void beginPlayReport(playItem);
         }
+        // 早返回的本地/缓存链接分支不会再走下面的 updateMediaSession，先按列表项更新系统媒体信息
+        updateMediaSession({
+          title: playItem.title,
+          artist: playItem.ownerName,
+          cover: playItem.pageCover ?? playItem.cover,
+        });
       }
       if (playItem?.source === "local" && playItem?.audioUrl && audio.paused) {
         resetAudioAndPlay(playItem.audioUrl);

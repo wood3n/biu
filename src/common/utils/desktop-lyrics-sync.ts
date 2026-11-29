@@ -1,12 +1,13 @@
 import { shallow } from "zustand/shallow";
 
+import { type PlayMode, SEEK_STEP } from "@/common/constants/audio";
 import { useCurrentLyrics } from "@/store/current-lyrics";
 import { usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
 
 const CHANNEL_NAME = "desktop-lyrics-sync-channel";
 
-export type DesktopLyricsCommand = "prev" | "next" | "togglePlay";
+export type DesktopLyricsCommand = "prev" | "next" | "togglePlay" | "seekBackward" | "seekForward" | "togglePlayMode";
 
 /** 歌词内容快照：切歌、换歌词、调整偏移时发送 */
 export interface DesktopLyricsContent {
@@ -27,6 +28,7 @@ export interface DesktopLyricsProgress {
   duration: number;
   isPlaying: boolean;
   rate: number;
+  playMode: PlayMode;
 }
 
 export type DesktopLyricsMessageFromMain =
@@ -57,13 +59,38 @@ function getContent(): DesktopLyricsContent {
 }
 
 function getProgress(): DesktopLyricsProgress {
-  const { isPlaying, duration, rate } = usePlayList.getState();
+  const { isPlaying, duration, rate, playMode } = usePlayList.getState();
   return {
     currentTime: Number(usePlayProgress.getState().currentTime ?? 0),
     duration: Number(duration ?? 0),
     isPlaying,
     rate: rate || 1,
+    playMode,
   };
+}
+
+function runCommand(command: DesktopLyricsCommand) {
+  const player = usePlayList.getState();
+  switch (command) {
+    case "prev":
+      void player.prev();
+      break;
+    case "next":
+      void player.next();
+      break;
+    case "togglePlay":
+      void player.togglePlay();
+      break;
+    case "seekBackward":
+      player.seekBy(-SEEK_STEP);
+      break;
+    case "seekForward":
+      player.seekBy(SEEK_STEP);
+      break;
+    case "togglePlayMode":
+      player.togglePlayMode();
+      break;
+  }
 }
 
 /**
@@ -89,10 +116,7 @@ export function startDesktopLyricsSync(): VoidFunction {
     }
 
     if (message.type === "command") {
-      const { prev, next, togglePlay } = usePlayList.getState();
-      if (message.command === "prev") void prev();
-      else if (message.command === "next") void next();
-      else if (message.command === "togglePlay") togglePlay();
+      runCommand(message.command);
     }
   };
 
@@ -113,8 +137,8 @@ export function startDesktopLyricsSync(): VoidFunction {
     }
     if (
       !shallow(
-        { isPlaying: state.isPlaying, duration: state.duration, rate: state.rate },
-        { isPlaying: prev.isPlaying, duration: prev.duration, rate: prev.rate },
+        { isPlaying: state.isPlaying, duration: state.duration, rate: state.rate, playMode: state.playMode },
+        { isPlaying: prev.isPlaying, duration: prev.duration, rate: prev.rate, playMode: prev.playMode },
       )
     ) {
       postProgress();

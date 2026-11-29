@@ -88,6 +88,7 @@ export const channel = {
     updateConfig: "desktop-lyrics:update-config",
     setIgnoreMouse: "desktop-lyrics:set-ignore-mouse",
     setBounds: "desktop-lyrics:set-bounds",
+    openSettings: "desktop-lyrics:open-settings",
     stateChanged: "desktop-lyrics:state-changed",
   },
   window: {

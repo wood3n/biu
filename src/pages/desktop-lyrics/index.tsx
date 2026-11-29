@@ -2,32 +2,60 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import {
   RiCloseLine,
+  RiForward5Fill,
   RiLockLine,
   RiLockUnlockLine,
-  RiPaletteLine,
   RiPauseFill,
   RiPlayFill,
+  RiReplay5Fill,
+  RiSettings3Line,
   RiSkipBackFill,
   RiSkipForwardFill,
 } from "@remixicon/react";
 import clsx from "classnames";
 
+import { getPlayModeList, SEEK_STEP } from "@/common/constants/audio";
+import { getColorPreset } from "@/common/constants/desktop-lyrics";
 import { buildTranslationMap, findActiveLyricIndex, getLyricLineProgress } from "@/common/utils/lyrics";
 import { useDesktopLyrics } from "@/store/desktop-lyrics";
-import { DESKTOP_LYRICS_MAX_FONT_SIZE, DESKTOP_LYRICS_MIN_FONT_SIZE } from "@shared/settings/desktop-lyrics";
 
-import { getColorPreset, nextColorPreset } from "./color-presets";
 import { useLyricsReceiver } from "./use-lyrics-receiver";
 import { useTransparentWindow } from "./use-transparent-window";
 import { NO_DRAG_ATTR, useWindowDrag } from "./use-window-drag";
 
-const FONT_SIZE_STEP = 2;
+const PLAY_MODE_LIST = getPlayModeList(16);
 /** 锁定状态下鼠标静止多久后隐藏解锁按钮 */
 const LOCKED_HOVER_TIMEOUT = 1500;
 /** 长句自动缩小字号的下限比例 */
 const MIN_FIT_RATIO = 0.6;
 
+/** 换行动画：新句从第二行位置升上来，旧句向上淡出，第二行随后浮现 */
+const LINE_ANIMATION_CSS = `
+@keyframes desktop-lyrics-main-in {
+  from { opacity: 0; transform: translateY(55%) scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes desktop-lyrics-main-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-45%) scale(0.92); }
+}
+@keyframes desktop-lyrics-sub-in {
+  from { opacity: 0; transform: translateY(60%); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-lyrics-animated { animation: none !important; }
+}
+`;
+const LINE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+
 const textShadow = "drop-shadow(0 0 1px rgba(0,0,0,0.9)) drop-shadow(0 2px 4px rgba(0,0,0,0.55))";
+
+interface LeavingLine {
+  key: string;
+  text: string;
+  size: number;
+}
 
 const ToolButton = ({
   title,
@@ -98,7 +126,8 @@ const DesktopLyrics = () => {
   useTransparentWindow();
 
   const { locked, fontSize, colorPreset, showTranslation, init, update } = useDesktopLyrics();
-  const { content, isPlaying, durationMs, sendCommand, getCurrentTime, progressListenerRef } = useLyricsReceiver();
+  const { content, isPlaying, durationMs, playMode, sendCommand, getCurrentTime, progressListenerRef } =
+    useLyricsReceiver();
   const { handlers } = useWindowDrag(!locked);
 
   const [hovered, setHovered] = useState(false);
@@ -165,6 +194,25 @@ const DesktopLyrics = () => {
   const main = useFitFontSize(mainText, fontSize);
   const sub = useFitFontSize(subText, Math.round(fontSize * 0.7));
 
+  const playId = content?.playId ?? "";
+  const mainKey = `${playId}-${activeIndex}`;
+  const lastMainRef = useRef<(LeavingLine & { playId: string; index: number }) | null>(null);
+  const [leaving, setLeaving] = useState<LeavingLine | null>(null);
+
+  // 同一首歌内换行时保留旧句做淡出动画；切歌时直接替换
+  useLayoutEffect(() => {
+    const last = lastMainRef.current;
+    if (last && last.key !== mainKey && last.playId === playId && last.index >= 0) {
+      setLeaving({ key: last.key, text: last.text, size: last.size });
+    } else {
+      setLeaving(null);
+    }
+  }, [mainKey, playId]);
+
+  useLayoutEffect(() => {
+    lastMainRef.current = { key: mainKey, playId, index: activeIndex, text: mainText, size: main.fitted };
+  });
+
   const clearHoverTimer = () => {
     if (hoverTimerRef.current) {
       clearTimeout(hoverTimerRef.current);
@@ -187,10 +235,7 @@ const DesktopLyrics = () => {
     setHovered(false);
   };
 
-  const changeFontSize = (delta: number) => {
-    const next = Math.min(DESKTOP_LYRICS_MAX_FONT_SIZE, Math.max(DESKTOP_LYRICS_MIN_FONT_SIZE, fontSize + delta));
-    if (next !== fontSize) void update({ fontSize: next });
-  };
+  const playModeItem = PLAY_MODE_LIST.find(item => item.value === playMode) ?? PLAY_MODE_LIST[0];
 
   const showChrome = hovered && !locked;
 
@@ -202,7 +247,7 @@ const DesktopLyrics = () => {
       onMouseLeave={handleMouseLeave}
       {...handlers("move")}
     >
-      <style>{`@keyframes desktop-lyrics-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }`}</style>
+      <style>{LINE_ANIMATION_CSS}</style>
 
       <div
         className="pointer-events-none absolute inset-0 rounded-xl bg-black/45 transition-opacity duration-200"
@@ -212,6 +257,9 @@ const DesktopLyrics = () => {
       <div className="relative flex h-9 items-center justify-center gap-0.5 pt-1">
         {showChrome && (
           <>
+            <ToolButton title={`后退 ${SEEK_STEP} 秒`} onClick={() => sendCommand("seekBackward")}>
+              <RiReplay5Fill size={16} />
+            </ToolButton>
             <ToolButton title="上一首" onClick={() => sendCommand("prev")}>
               <RiSkipBackFill size={16} />
             </ToolButton>
@@ -221,27 +269,17 @@ const DesktopLyrics = () => {
             <ToolButton title="下一首" onClick={() => sendCommand("next")}>
               <RiSkipForwardFill size={16} />
             </ToolButton>
-            <span className="mx-1 h-4 w-px bg-white/25" />
-            <ToolButton title="缩小字号" onClick={() => changeFontSize(-FONT_SIZE_STEP)}>
-              <span className="text-xs font-semibold">A-</span>
-            </ToolButton>
-            <ToolButton title="放大字号" onClick={() => changeFontSize(FONT_SIZE_STEP)}>
-              <span className="text-sm font-semibold">A+</span>
-            </ToolButton>
-            <ToolButton
-              title={`颜色：${color.name}`}
-              onClick={() => void update({ colorPreset: nextColorPreset(colorPreset) })}
-            >
-              <RiPaletteLine size={16} style={{ color: color.played }} />
-            </ToolButton>
-            <ToolButton
-              title={showTranslation ? "隐藏翻译" : "显示翻译"}
-              active={showTranslation}
-              onClick={() => void update({ showTranslation: !showTranslation })}
-            >
-              <span className={clsx("text-sm font-semibold", !showTranslation && "line-through opacity-70")}>译</span>
+            <ToolButton title={`快进 ${SEEK_STEP} 秒`} onClick={() => sendCommand("seekForward")}>
+              <RiForward5Fill size={16} />
             </ToolButton>
             <span className="mx-1 h-4 w-px bg-white/25" />
+            <ToolButton title={playModeItem.desc} onClick={() => sendCommand("togglePlayMode")}>
+              {playModeItem.icon}
+            </ToolButton>
+            <span className="mx-1 h-4 w-px bg-white/25" />
+            <ToolButton title="桌面歌词设置" onClick={() => window.electron.openDesktopLyricsSettings()}>
+              <RiSettings3Line size={16} />
+            </ToolButton>
             <ToolButton title="锁定" onClick={() => void update({ locked: true })}>
               <RiLockLine size={16} />
             </ToolButton>
@@ -268,23 +306,39 @@ const DesktopLyrics = () => {
       <div className="relative flex h-[calc(100%-36px)] flex-col items-center justify-center px-6 pb-3">
         <div
           ref={main.containerRef}
-          className="w-full overflow-hidden text-center font-bold text-ellipsis whitespace-nowrap"
+          className="relative w-full text-center font-bold whitespace-nowrap"
           style={{ fontSize: main.fitted, lineHeight: 1.4 }}
         >
+          {leaving && (
+            <span
+              key={leaving.key}
+              aria-hidden
+              className="desktop-lyrics-animated pointer-events-none absolute inset-x-0 top-0 truncate"
+              style={{
+                fontSize: leaving.size,
+                color: color.played,
+                filter: textShadow,
+                animation: `desktop-lyrics-main-out 420ms ${LINE_EASING} forwards`,
+              }}
+              onAnimationEnd={() => setLeaving(null)}
+            >
+              {leaving.text}
+            </span>
+          )}
           <span
-            key={`${content?.playId ?? ""}-${activeIndex}`}
+            key={mainKey}
             ref={node => {
               main.measureRef.current = node;
               progressElRef.current = node;
             }}
-            className="inline-block max-w-full overflow-hidden align-top text-ellipsis"
+            className="desktop-lyrics-animated inline-block max-w-full overflow-hidden align-top text-ellipsis"
             style={{
               backgroundImage: `linear-gradient(to right, ${color.played} calc(var(--p, 0) * 100%), ${color.base} calc(var(--p, 0) * 100%))`,
               WebkitBackgroundClip: "text",
               backgroundClip: "text",
               color: "transparent",
               filter: textShadow,
-              animation: "desktop-lyrics-in 240ms ease-out",
+              animation: `desktop-lyrics-main-in 460ms ${LINE_EASING}`,
             }}
           >
             {mainText}
@@ -292,16 +346,21 @@ const DesktopLyrics = () => {
         </div>
         <div
           ref={sub.containerRef}
-          className="w-full overflow-hidden text-center text-ellipsis whitespace-nowrap"
+          className="w-full text-center whitespace-nowrap"
           style={{ fontSize: sub.fitted, lineHeight: 1.4, minHeight: `${Math.round(fontSize * 0.7 * 1.4)}px` }}
         >
           <span
+            key={`${mainKey}-${subText}`}
             ref={sub.measureRef}
             className={clsx(
-              "inline-block max-w-full overflow-hidden align-top text-ellipsis",
+              "desktop-lyrics-animated inline-block max-w-full overflow-hidden align-top text-ellipsis",
               isSubTranslation ? "font-semibold" : "font-medium",
             )}
-            style={{ color: isSubTranslation ? color.base : "rgba(255,255,255,0.6)", filter: textShadow }}
+            style={{
+              color: isSubTranslation ? color.base : "rgba(255,255,255,0.6)",
+              filter: textShadow,
+              animation: `desktop-lyrics-sub-in 460ms ${LINE_EASING} 90ms both`,
+            }}
           >
             {subText}
           </span>

@@ -1,4 +1,4 @@
-export interface DesktopLyricsColor {
+interface DesktopLyricsColor {
   name: string;
   /** 已唱部分颜色 */
   played: string;
@@ -15,13 +15,10 @@ const DESKTOP_LYRICS_COLOR_PRESETS: Record<DesktopLyricsColorPreset, DesktopLyri
   white: { name: "纯白", played: "#ffffff", base: "rgba(255,255,255,0.55)" },
 };
 
-const ORDER = Object.keys(DESKTOP_LYRICS_COLOR_PRESETS) as DesktopLyricsColorPreset[];
+export const DESKTOP_LYRICS_COLOR_OPTIONS = (
+  Object.entries(DESKTOP_LYRICS_COLOR_PRESETS) as [DesktopLyricsColorPreset, DesktopLyricsColor][]
+).map(([key, color]) => ({ key, ...color }));
 
 export function getColorPreset(key: DesktopLyricsColorPreset) {
   return DESKTOP_LYRICS_COLOR_PRESETS[key] ?? DESKTOP_LYRICS_COLOR_PRESETS.theme;
-}
-
-export function nextColorPreset(key: DesktopLyricsColorPreset): DesktopLyricsColorPreset {
-  const index = ORDER.indexOf(key);
-  return ORDER[(index + 1) % ORDER.length];
 }

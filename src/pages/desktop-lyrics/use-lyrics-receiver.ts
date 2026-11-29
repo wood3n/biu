@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PlayMode } from "@/common/constants/audio";
 import {
   createDesktopLyricsChannel,
   type DesktopLyricsCommand,
@@ -21,6 +22,7 @@ export function useLyricsReceiver() {
   const [content, setContent] = useState<DesktopLyricsContent | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [durationMs, setDurationMs] = useState(0);
+  const [playMode, setPlayMode] = useState<PlayMode>(PlayMode.Sequence);
   /** 每次收到进度消息时调用，用于暂停状态下（如拖动进度条）刷新显示 */
   const progressListenerRef = useRef<VoidFunction | null>(null);
 
@@ -38,6 +40,7 @@ export function useLyricsReceiver() {
         progressRef.current = { progress: message.progress, receivedAt: performance.now() };
         setIsPlaying(message.progress.isPlaying);
         setDurationMs(message.progress.duration * 1000);
+        setPlayMode(message.progress.playMode);
         progressListenerRef.current?.();
       }
     };
@@ -67,5 +70,5 @@ export function useLyricsReceiver() {
     return progress.currentTime + Math.min(MAX_EXTRAPOLATE_SECONDS, Math.max(0, elapsed));
   }, []);
 
-  return { content, isPlaying, durationMs, sendCommand, getCurrentTime, progressListenerRef };
+  return { content, isPlaying, durationMs, playMode, sendCommand, getCurrentTime, progressListenerRef };
 }
