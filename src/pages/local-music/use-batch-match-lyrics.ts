@@ -9,6 +9,7 @@ import {
   buildKeyword,
   buildQueries,
   dedupeCandidates,
+  firstArtist,
   describeCandidate,
   fromLrclib,
   fromNetease,
@@ -58,9 +59,14 @@ async function safe<T>(task: () => Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-/** LrcLib 候选：有完整标签时先精确查；再按歌名+歌手搜，搜不到退回关键词 */
+/**
+ * LrcLib 候选：有完整标签时先精确查；再按歌名+歌手搜，搜不到退回关键词；
+ * 仍无可用候选时只按歌名（track_name）搜——LrcLib 多存繁体歌手名（林俊傑），
+ * 简体关键词全文搜会落空，由打分里的繁简近似与时长挑出正确条目。
+ */
 async function searchLrclib(song: LocalMusicItem, queries: MatchQuery[], keyword: string) {
   const tagged = queries.length === 1 && song.artist ? queries[0] : undefined;
+  const taggedArtist = firstArtist(tagged?.artist);
 
   const exact =
     tagged?.artist && song.album && song.duration
@@ -77,16 +83,25 @@ async function searchLrclib(song: LocalMusicItem, queries: MatchQuery[], keyword
       : null;
 
   let list: SearchSongByLrclibResponse[] = [];
-  if (tagged?.artist) {
+  if (tagged && taggedArtist) {
     list = await safe(
-      () => window.electron.searchLrclibLyrics({ track_name: tagged.title, artist_name: tagged.artist }),
+      () => window.electron.searchLrclibLyrics({ track_name: tagged.title, artist_name: taggedArtist }),
       [],
     );
   }
   if (!list.length) {
     list = await safe(() => window.electron.searchLrclibLyrics({ q: keyword }), []);
   }
-  return fromLrclib([exact, ...list]);
+
+  let candidates = fromLrclib([exact, ...list]);
+  if (!candidates.length) {
+    const titles = [...new Set(queries.map(q => q.title))];
+    const byTitle = await Promise.all(
+      titles.map(title => safe(() => window.electron.searchLrclibLyrics({ track_name: title }), [])),
+    );
+    candidates = fromLrclib(byTitle.flat());
+  }
+  return candidates;
 }
 
 async function searchNetease(keyword: string) {

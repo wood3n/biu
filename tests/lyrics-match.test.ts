@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  buildKeyword,
   buildQueries,
   cleanTitle,
   detectVersions,
+  firstArtist,
   fromLrclib,
   fromNetease,
   matchArtist,
@@ -56,6 +58,15 @@ describe("cleanTitle / buildQueries", () => {
     ]);
   });
 
+  test("文件名 `_` 分隔多歌手：拆分比对，搜索词只带第一个歌手", () => {
+    const queries = buildQueries({ title: "画沙 - 袁咏琳 _ 周杰伦", path: "D:/m/画沙 - 袁咏琳 _ 周杰伦.m4a" });
+    expect(queries[1]).toEqual({ title: "画沙", artist: "袁咏琳 _ 周杰伦" });
+    expect(matchArtist(queries[1].artist, ["周杰倫"])).toBe("match");
+    expect(buildKeyword(queries)).toBe("袁咏琳 画沙");
+    expect(firstArtist("周杰伦/费玉清")).toBe("周杰伦");
+    expect(firstArtist(undefined)).toBeUndefined();
+  });
+
   test("不拆无空格连字符，标签歌名不拆", () => {
     expect(buildQueries({ title: "Re-Born", path: "D:/m/Re-Born.mp3" })).toEqual([{ title: "Re-Born" }]);
     expect(buildQueries({ title: "A - B", path: "D:/m/track.mp3" })).toEqual([{ title: "A - B" }]);
@@ -94,8 +105,18 @@ describe("scoreCandidate", () => {
     expect(scoreCandidate(q, { durationSec: 270 }, cand(), TOL)?.confidence).toBe("high");
   });
 
+  test("超出容差但歌名+歌手都对、差 ≤30s：保留为低置信，时长分为 0", () => {
+    const s = scoreCandidate(q, { durationSec: 289 }, cand(), TOL); // 差 20s，类似 B 站片头片尾
+    expect(s?.confidence).toBe("low");
+    expect(s?.durationDiff).toBe(20);
+    // 版本不一致也保留（低置信），交给用户判断
+    expect(scoreCandidate(q, { durationSec: 273 }, cand({ titles: ["晴天 (Live)"] }), TOL)?.confidence).toBe("low");
+  });
+
   test("时长超差 / 歌名不像：丢弃", () => {
-    expect(scoreCandidate(q, { durationSec: 280 }, cand(), TOL)).toBeNull();
+    expect(scoreCandidate(q, { durationSec: 300 }, cand(), TOL)).toBeNull(); // 差 31s > 30s
+    expect(scoreCandidate(q, { durationSec: 280 }, cand({ artists: ["林俊杰"] }), TOL)).toBeNull(); // 超容差且歌手不符
+    expect(scoreCandidate({ title: "晴天" }, { durationSec: 280 }, cand(), TOL)).toBeNull(); // 超容差且歌手未知
     expect(scoreCandidate(q, { durationSec: 270 }, cand({ titles: ["七里香"] }), TOL)).toBeNull();
     expect(scoreCandidate(q, { durationSec: 270 }, cand({ durationSec: undefined }), TOL)).toBeNull();
   });

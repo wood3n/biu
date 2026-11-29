@@ -144,11 +144,15 @@ export function firstArtist(artist?: string): string | undefined {
   return artist?.split(ARTIST_SPLIT_PATTERN)[0]?.trim() || undefined;
 }
 
-/** 搜索关键词：歌名 + 第一个歌手（网易/LrcLib 的 q 对顺序不敏感，取第一种解读即可） */
+/**
+ * 搜索关键词：歌名 + 第一个歌手（网易/LrcLib 的 q 对顺序不敏感，取第一种解读即可）。
+ * 多种解读（文件名顺序不确定）时两半都可能是多歌手，两半都只取第一个名字。
+ */
 export function buildKeyword(queries: MatchQuery[]): string {
   const q = queries[0];
   if (!q) return "";
-  return [q.title, firstArtist(q.artist)].filter(Boolean).join(" ");
+  const title = queries.length > 1 ? firstArtist(q.title) : q.title;
+  return [title, firstArtist(q.artist)].filter(Boolean).join(" ");
 }
 
 // ---------------------------------------------------------------------------
@@ -286,6 +290,11 @@ const TITLE_HIGH = 0.9;
 const UNKNOWN_ARTIST_MAX_DIFF = 2;
 /** 总分下限，低于此值直接丢弃 */
 const MIN_SCORE = 40;
+/**
+ * 放宽时长上限（秒）：歌名+歌手都对上时，超出容差但不超过此值的候选仍保留为低置信。
+ * 针对 B 站等来源带片头片尾、比原版长 10~20s 的文件；采用后需用偏移微调对齐。
+ */
+export const RELAXED_MAX_DIFF_SEC = 30;
 
 const ARTIST_POINTS: Record<ArtistMatch, number> = { match: 30, unknown: 10, mismatch: -20 };
 const VERSION_PENALTY = 25;
@@ -295,8 +304,10 @@ const VERSION_PENALTY = 25;
  *
  * 分数 = 歌名×50 + 歌手(30 / 未知10 / 不符-20) + 时长(≤20，按差线性) + 专辑相同 5 − 错版本×25
  *
- * 高置信（自动写入）需同时满足：歌名 ≥0.9、无错版本、歌手不冲突，且
- * - 歌手匹配（本地有时长时还需在容差内），或
+ * 时长：差 ≤ 容差正常计分；超出容差时，仅当歌名 ≥0.9 且歌手匹配、差 ≤30s 才保留，时长分为 0、强制低置信。
+ *
+ * 高置信（自动写入）需同时满足：歌名 ≥0.9、无错版本、歌手不冲突、时长在容差内，且
+ * - 歌手匹配，或
  * - 歌手未知但本地有时长且差 ≤2s。
  * 本地无时长时必须歌名+歌手都匹配才可能高置信。
  */
@@ -309,15 +320,21 @@ export function scoreCandidate(
   const titleSim = Math.max(0, ...candidate.titles.map(t => titleSimilarity(query.title, t)));
   if (titleSim < TITLE_GATE) return null;
 
+  const artist = matchArtist(query.artist, candidate.artists);
+
   const hasLocalDuration = typeof local.durationSec === "number" && Number.isFinite(local.durationSec);
   let durationDiff: number | undefined;
+  let relaxed = false;
   if (hasLocalDuration) {
     if (typeof candidate.durationSec !== "number" || !Number.isFinite(candidate.durationSec)) return null;
     durationDiff = Math.abs(candidate.durationSec - local.durationSec!);
-    if (durationDiff > toleranceSec) return null;
+    if (durationDiff > toleranceSec) {
+      const sameSong = titleSim >= TITLE_HIGH && artist === "match";
+      if (!sameSong || durationDiff > RELAXED_MAX_DIFF_SEC) return null;
+      relaxed = true;
+    }
   }
 
-  const artist = matchArtist(query.artist, candidate.artists);
   const localVersions = detectVersions([query.title, local.album]);
   const candVersions = detectVersions([...candidate.titles.slice(0, 1), candidate.album]);
   let versionMismatch = 0;
@@ -325,7 +342,8 @@ export function scoreCandidate(
     if (localVersions.has(v) !== candVersions.has(v)) versionMismatch += 1;
   }
 
-  const durationPoints = durationDiff === undefined ? 0 : 20 * (toleranceSec > 0 ? 1 - durationDiff / toleranceSec : 1);
+  const durationPoints =
+    durationDiff === undefined || relaxed ? 0 : 20 * (toleranceSec > 0 ? 1 - durationDiff / toleranceSec : 1);
   const albumPoints =
     local.album && candidate.album && normalizeForCompare(local.album) === normalizeForCompare(candidate.album) ? 5 : 0;
   const score =
@@ -335,7 +353,8 @@ export function scoreCandidate(
   const strongIdentity =
     artist === "match" ||
     (artist === "unknown" && durationDiff !== undefined && durationDiff <= UNKNOWN_ARTIST_MAX_DIFF);
-  const confidence: Confidence = titleSim >= TITLE_HIGH && versionMismatch === 0 && strongIdentity ? "high" : "low";
+  const confidence: Confidence =
+    !relaxed && titleSim >= TITLE_HIGH && versionMismatch === 0 && strongIdentity ? "high" : "low";
 
   return { candidate, score, confidence, titleSim, artist, durationDiff, versionMismatch };
 }

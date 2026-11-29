@@ -1074,6 +1074,8 @@ usePlayList.subscribe(async (state, prevState) => {
       audio.pause();
       audio.currentTime = 0;
     }
+    // 同步清零进度：timeupdate 是异步的，否则 play() 里的 ensureAudioSrcValid 会把上一首的进度写回新歌
+    usePlayProgress.getState().setCurrentTime(0);
     // 切换歌曲
     if (state.playId) {
       const playItem = state.list.find(item => item.id === state.playId);
