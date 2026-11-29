@@ -48,21 +48,14 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted, target }: Pr
 
   useEffect(() => {
     if (!isOpen) return;
+    const playItem = target ? undefined : getPlayItem();
+    const initial = target ? target.keyword : playItem && (playItem.pageTitle || playItem.title);
+    if (initial === undefined) return;
     // 同步写 ref：下方「打开即搜索」的 effect 在同一轮执行，读不到尚未提交的 keyword
-    if (target) {
-      keywordRef.current = target.keyword;
-      setKeyword(target.keyword);
-      setNeteaseSongs([]);
-      setLrclibSongs([]);
-      return;
-    }
-    const playItem = getPlayItem();
-    if (playItem) {
-      keywordRef.current = playItem.pageTitle || playItem.title;
-      setKeyword(keywordRef.current);
-      setNeteaseSongs([]);
-      setLrclibSongs([]);
-    }
+    keywordRef.current = initial;
+    setKeyword(initial);
+    setNeteaseSongs([]);
+    setLrclibSongs([]);
   }, [playId, isOpen, getPlayItem, target]);
 
   useEffect(() => {

@@ -5,7 +5,7 @@ import PQueue from "p-queue";
 
 import { pickNeteaseLyrics } from "@/common/utils/lyrics";
 
-import type { BatchResultItem } from "./batch-result";
+import type { BatchResultItem, BatchResultStatus } from "./batch-result";
 
 import {
   buildKeyword,
@@ -24,7 +24,7 @@ import {
 } from "./lyrics-match";
 
 /** 单首匹配结果状态；pending = 找到低置信候选，未写入，等用户确认 */
-export type MatchStatus = "matched" | "pending" | "skipped" | "miss" | "failed";
+export type MatchStatus = Exclude<BatchResultStatus, "deleted" | "delete-failed">;
 
 interface BatchProgress {
   running: boolean;
@@ -70,9 +70,10 @@ async function searchLrclib(song: LocalMusicItem, queries: MatchQuery[], keyword
   const tagged = queries.length === 1 && song.artist ? queries[0] : undefined;
   const taggedArtist = firstArtist(tagged?.artist);
 
-  const exact =
+  // 精确查询与歌名+歌手搜索互不依赖，并行发出
+  const [exact, taggedList] = await Promise.all([
     tagged?.artist && song.album && song.duration
-      ? await safe(
+      ? safe(
           () =>
             window.electron.getLrclibLyricsExact({
               track_name: tagged.title,
@@ -82,15 +83,13 @@ async function searchLrclib(song: LocalMusicItem, queries: MatchQuery[], keyword
             }),
           null,
         )
-      : null;
+      : null,
+    tagged && taggedArtist
+      ? safe(() => window.electron.searchLrclibLyrics({ track_name: tagged.title, artist_name: taggedArtist }), [])
+      : [],
+  ]);
 
-  let list: SearchSongByLrclibResponse[] = [];
-  if (tagged && taggedArtist) {
-    list = await safe(
-      () => window.electron.searchLrclibLyrics({ track_name: tagged.title, artist_name: taggedArtist }),
-      [],
-    );
-  }
+  let list: SearchSongByLrclibResponse[] = taggedList;
   if (!list.length) {
     list = await safe(() => window.electron.searchLrclibLyrics({ q: keyword }), []);
   }
@@ -137,14 +136,17 @@ async function firstValid(ranked: ScoredCandidate[], song: LocalMusicItem, toler
  * 2. 先查 LrcLib，若已有高置信且轴校验通过的候选直接用；否则再查网易，两源合并统一打分；
  * 3. 高置信写入文件；只有低置信则标记 pending 交给用户确认，不写入。
  */
-async function matchOne(song: LocalMusicItem, opts: MatchOptions): Promise<MatchOutcome> {
+async function matchOne(
+  song: LocalMusicItem,
+  queries: MatchQuery[],
+  keyword: string,
+  opts: MatchOptions,
+): Promise<MatchOutcome> {
   if (!opts.overwrite) {
     const existing = await window.electron.readLocalLyrics(song.path);
     if (existing && existing.trim()) return { status: "skipped" };
   }
 
-  const queries = buildQueries(song);
-  const keyword = buildKeyword(queries);
   if (!keyword) return { status: "miss" };
 
   const local: LocalSongInfo = { durationSec: song.duration, album: song.album };
@@ -174,7 +176,7 @@ async function matchOne(song: LocalMusicItem, opts: MatchOptions): Promise<Match
 
   if (!hit) return { status: "miss" };
 
-  const message = describeCandidate(hit.scored);
+  const message = describeCandidate(hit.scored.candidate);
   const { durationDiff } = hit.scored;
   if (hit.scored.confidence === "low") return { status: "pending", message, durationDiff, lyric: hit.lyric };
 
@@ -205,9 +207,11 @@ export function useBatchMatchLyrics() {
     await Promise.all(
       songs.map(song =>
         queue.add(async () => {
+          const queries = buildQueries(song);
+          const keyword = buildKeyword(queries);
           let outcome: MatchOutcome = { status: "failed" };
           try {
-            outcome = await matchOne(song, opts);
+            outcome = await matchOne(song, queries, keyword, opts);
           } catch {
             outcome = { status: "failed" };
           } finally {
@@ -219,7 +223,7 @@ export function useBatchMatchLyrics() {
               message: outcome.message,
               durationDiff: outcome.durationDiff,
               path: song.path,
-              keyword: buildKeyword(buildQueries(song)) || song.title,
+              keyword: keyword || song.title,
               lyric: outcome.lyric,
             });
             done += 1;

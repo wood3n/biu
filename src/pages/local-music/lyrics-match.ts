@@ -2,6 +2,8 @@
  * 本地歌曲自动匹配歌词的纯逻辑：搜索词清洗、候选打分、置信分级、时间轴校验。
  * 不含任何 IO，便于单测；网络请求在 use-batch-match-lyrics.ts。
  */
+import { uniqBy } from "es-toolkit/array";
+
 import { parseLrc } from "@/common/utils/lyrics";
 
 /** 默认时长容忍（秒） */
@@ -33,10 +35,7 @@ export interface ScoredCandidate {
   candidate: LyricCandidate;
   score: number;
   confidence: Confidence;
-  titleSim: number;
-  artist: ArtistMatch;
   durationDiff?: number;
-  versionMismatch: number;
 }
 
 /** 本地歌曲参与打分的字段 */
@@ -74,7 +73,7 @@ function fold(s: string) {
  * 比较用归一化：全半角 + 小写 + 去括号内容 + 只留字母数字。
  * 去完为空（如整个标题都在括号里）则退回保留括号内容。
  */
-export function normalizeForCompare(s?: string): string {
+function normalizeForCompare(s?: string): string {
   if (!s) return "";
   const folded = fold(s);
   const strip = (x: string) => x.replace(/[^\p{L}\p{N}]/gu, "");
@@ -255,10 +254,18 @@ const VERSION_GROUPS: string[][] = [
 
 const isLatin = (kw: string) => /^[a-z ]+$/.test(kw);
 
+/** 拉丁关键词的词边界正则，按需编译后缓存 */
+const keywordPatterns = new Map<string, RegExp>();
+
 /** 拉丁词按词边界匹配，避免 `dj` 命中 `djent` 这类误报；中文直接包含 */
 function hasKeyword(text: string, kw: string) {
   if (!isLatin(kw)) return text.includes(kw);
-  return new RegExp(`(^|[^a-z])${kw}([^a-z]|$)`).test(text);
+  let pattern = keywordPatterns.get(kw);
+  if (!pattern) {
+    pattern = new RegExp(`(^|[^a-z])${kw}([^a-z]|$)`);
+    keywordPatterns.set(kw, pattern);
+  }
+  return pattern.test(text);
 }
 
 /** 文本中出现的版本组下标集合 */
@@ -272,7 +279,7 @@ export function detectVersions(texts: (string | undefined)[]): Set<number> {
 }
 
 /** 候选名是否为伴奏/无人声版本（这类候选没有可用歌词，直接排除） */
-export function isInstrumental(name?: string): boolean {
+function isInstrumental(name?: string): boolean {
   if (!name) return false;
   const text = fold(name);
   return INSTRUMENTAL_KEYWORDS.some(kw => hasKeyword(text, kw));
@@ -294,7 +301,7 @@ const MIN_SCORE = 40;
  * 放宽时长上限（秒）：歌名+歌手都对上时，超出容差但不超过此值的候选仍保留为低置信。
  * 针对 B 站等来源带片头片尾、比原版长 10~20s 的文件；采用后需用偏移微调对齐。
  */
-export const RELAXED_MAX_DIFF_SEC = 30;
+const RELAXED_MAX_DIFF_SEC = 30;
 
 const ARTIST_POINTS: Record<ArtistMatch, number> = { match: 30, unknown: 10, mismatch: -20 };
 const VERSION_PENALTY = 25;
@@ -356,7 +363,7 @@ export function scoreCandidate(
   const confidence: Confidence =
     !relaxed && titleSim >= TITLE_HIGH && versionMismatch === 0 && strongIdentity ? "high" : "low";
 
-  return { candidate, score, confidence, titleSim, artist, durationDiff, versionMismatch };
+  return { candidate, score, confidence, durationDiff };
 }
 
 /**
@@ -433,13 +440,7 @@ export function fromNetease(songs: NeteaseSong[] | undefined): LyricCandidate[] 
 
 /** LrcLib 与网易可能返回同一首，按「来源+id」去重 */
 export function dedupeCandidates(list: LyricCandidate[]): LyricCandidate[] {
-  const seen = new Set<string>();
-  return list.filter(c => {
-    const key = `${c.source}:${c.id}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return uniqBy(list, c => `${c.source}:${c.id}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -467,8 +468,7 @@ export function validateLyricTiming(lyric: string, localDurationSec: number | un
 }
 
 /** 结果弹窗里展示的候选说明（时长差单独成列，不在此处） */
-export function describeCandidate(s: ScoredCandidate): string {
-  const c = s.candidate;
+export function describeCandidate(c: LyricCandidate): string {
   const name = [c.titles[0], c.artists.join("/")].filter(Boolean).join(" - ");
   const source = c.source === "lrclib" ? "LrcLib" : "网易云";
   return `${name} · ${source}`;

@@ -1,3 +1,5 @@
+import { clamp } from "es-toolkit/math";
+
 const timeTagPattern = /\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]/g;
 /** Enhanced LRC 逐字时间标签，如 `<00:12.34>` */
 const wordTagPattern = /<(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?>/g;
@@ -218,7 +220,17 @@ export interface LyricSweep {
   progress: number;
 }
 
-const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+/** 按行缓存估算的演唱时长：getLyricSweep 每帧调用，避免重复正则匹配 */
+const sungDurationCache = new WeakMap<LyricLine, number>();
+
+function cachedSungDuration(line: LyricLine) {
+  let ms = sungDurationCache.get(line);
+  if (ms === undefined) {
+    ms = estimateSungDuration(line.text);
+    sungDurationCache.set(line, ms);
+  }
+  return ms;
+}
 
 /**
  * 指定歌词行的演唱进度（卡拉OK扫描位置）。
@@ -242,7 +254,7 @@ export function getLyricSweep(lyrics: LyricLine[], index: number, currentMs: num
     const word = words[wordIndex];
     if (currentMs < word.time) return { wordIndex, progress: 0 };
     if (word.duration <= 0) return { wordIndex, progress: 1 };
-    return { wordIndex, progress: clamp01((currentMs - word.time) / word.duration) };
+    return { wordIndex, progress: clamp((currentMs - word.time) / word.duration, 0, 1) };
   }
 
   const next = lyrics[index + 1];
@@ -251,10 +263,10 @@ export function getLyricSweep(lyrics: LyricLine[], index: number, currentMs: num
     end = Math.min(end, durationMs);
   }
 
-  const span = Math.min(end - line.time, estimateSungDuration(line.text));
+  const span = Math.min(end - line.time, cachedSungDuration(line));
   if (span <= 0) return { wordIndex: -1, progress: currentMs >= line.time ? 1 : 0 };
 
-  return { wordIndex: -1, progress: clamp01((currentMs - line.time) / span) };
+  return { wordIndex: -1, progress: clamp((currentMs - line.time) / span, 0, 1) };
 }
 
 /**
@@ -279,11 +291,10 @@ export function createTranslationLookup(translated: LyricLine[]) {
       else hi = mid - 1;
     }
     // lo 为第一个大于 time 的位置，比较其与前一项
-    let best: LyricLine | undefined;
-    [sorted[lo - 1], sorted[lo]].forEach(item => {
-      if (!item) return;
-      if (!best || Math.abs(item.time - time) < Math.abs(best.time - time)) best = item;
-    });
+    const prev = sorted[lo - 1];
+    const next = sorted[lo];
+    const best =
+      prev && next ? (Math.abs(next.time - time) < Math.abs(prev.time - time) ? next : prev) : (prev ?? next);
     return best && Math.abs(best.time - time) <= TRANSLATION_TOLERANCE_MS ? best.text : undefined;
   };
 }

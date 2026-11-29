@@ -44,18 +44,7 @@ interface Props {
   items: BatchResultItem[];
   onOpenChange: (isOpen: boolean) => void;
   /** 用户在弹窗内处理了某项（采用候选 / 手动搜索采用），由父组件更新状态 */
-  onResolve?: (id: string, status: BatchResultStatus) => void;
-}
-
-/** 本地文件 URL 与路径比对（忽略 file:// 前缀、分隔符与大小写） */
-function isSameFile(audioUrl: string | undefined, path: string) {
-  if (!audioUrl) return false;
-  const norm = (p: string) =>
-    p
-      .replace(/^file:\/\//, "")
-      .replace(/\\/g, "/")
-      .toLowerCase();
-  return norm(audioUrl) === norm(path);
+  onResolve?: (id: string) => void;
 }
 
 /** 时长差配色：≤1s 绿，≤2s 常规，更大偏黄 */
@@ -66,9 +55,10 @@ function diffClass(diff: number) {
 }
 
 /** 写入的正是当前播放的本地歌曲时，同步刷新正在显示的歌词 */
-function syncIfPlaying(path: string, lyric?: string) {
+function syncIfPlaying(id: string, lyric?: string) {
   const current = usePlayList.getState().getPlayItem();
-  if (current?.source === "local" && isSameFile(current.audioUrl, path)) {
+  // 本地播放项沿用 LocalMusicItem.id（路径哈希），按 id 比对即可
+  if (current?.source === "local" && current.id === id) {
     useCurrentLyrics.getState().adopt(lyric);
   }
 }
@@ -91,8 +81,8 @@ const BatchResultModal = ({ isOpen, title, items, onOpenChange, onResolve }: Pro
       try {
         const ok = await window.electron.writeLocalLyrics(item.path, item.lyric);
         if (!ok) return false;
-        syncIfPlaying(item.path, item.lyric);
-        onResolve?.(item.id, "matched");
+        syncIfPlaying(item.id, item.lyric);
+        onResolve?.(item.id);
         return true;
       } catch {
         return false;
@@ -137,8 +127,8 @@ const BatchResultModal = ({ isOpen, title, items, onOpenChange, onResolve }: Pro
   const handleSearchAdopted = useCallback(
     (lyricsText?: string) => {
       if (!searchItem?.path) return;
-      syncIfPlaying(searchItem.path, lyricsText);
-      onResolve?.(searchItem.id, "matched");
+      syncIfPlaying(searchItem.id, lyricsText);
+      onResolve?.(searchItem.id);
       setSearchItem(null);
     },
     [searchItem, onResolve],

@@ -646,9 +646,9 @@ const LocalMusicPage = () => {
         title={resultTitle}
         items={resultItems}
         onOpenChange={setResultOpen}
-        onResolve={(id, status) => {
+        onResolve={id => {
           const update = (prev: BatchResultItem[]) =>
-            prev.map(i => (i.id === id ? { ...i, status, lyric: undefined } : i));
+            prev.map(i => (i.id === id ? { ...i, status: "matched" as const, lyric: undefined } : i));
           setResultItems(update);
           setMatchResults(update);
         }}
