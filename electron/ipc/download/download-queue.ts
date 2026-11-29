@@ -16,7 +16,8 @@ export class DownloadQueue {
   private taskMap: Map<string, DownloadCore>;
   private controllerMap: Map<string, AbortController>;
   private getMainWindow: () => BrowserWindow | null;
-  private pendingUpdates: Map<string, MediaDownloadTask>;
+  /** 有待推送更新的任务，刷新时再读取最新快照 */
+  private pendingUpdates: Map<string, DownloadCore>;
   private flushUpdates: () => void;
 
   constructor(getMainWindow: () => BrowserWindow | null) {
@@ -28,7 +29,11 @@ export class DownloadQueue {
 
     this.flushUpdates = throttle(() => {
       if (this.pendingUpdates.size > 0) {
-        const updates = Array.from(this.pendingUpdates.values());
+        // 增量更新只含进度/状态字段，与原先 emit 的 payload 一致
+        const updates: MediaDownloadTask[] = Array.from(
+          this.pendingUpdates.values(),
+          core => core.getUpdatePayload() as any,
+        );
         this.broadcast({ type: "update", data: updates });
         this.pendingUpdates.clear();
       }
@@ -57,6 +62,17 @@ export class DownloadQueue {
   }
 
   public addTask(mediaInfo: MediaDownloadInfo) {
+    this.createTask(mediaInfo);
+    this.broadcast({ type: "full" });
+  }
+
+  /** 批量添加只在最后广播一次全量列表 */
+  public addTasks(mediaInfos: MediaDownloadInfo[]) {
+    mediaInfos.forEach(mediaInfo => this.createTask(mediaInfo));
+    this.broadcast({ type: "full" });
+  }
+
+  private createTask(mediaInfo: MediaDownloadInfo) {
     const id = randomUUID();
     const controller = new AbortController();
     const taskData: FullMediaDownloadTask = {
@@ -77,11 +93,14 @@ export class DownloadQueue {
     this.taskMap.set(id, core);
     this.controllerMap.set(id, controller);
     this.queueTask(core);
-    this.broadcast({ type: "full" });
   }
 
-  public addTasks(mediaInfos: MediaDownloadInfo[]) {
-    mediaInfos.forEach(mediaInfo => this.addTask(mediaInfo));
+  /** 任务执行结束后释放其 AbortController（若期间已被暂停/重试替换则不动） */
+  private releaseController(core: DownloadCore) {
+    const controller = this.controllerMap.get(core.id);
+    if (controller && controller.signal === core.abortSignal && !controller.signal.aborted) {
+      this.controllerMap.delete(core.id);
+    }
   }
 
   // 缺少分集 id，需要获取视频分集信息
@@ -93,7 +112,7 @@ export class DownloadQueue {
           core.cid = pages[0].cid;
         } else {
           pages.forEach(page =>
-            this.addTask({
+            this.createTask({
               outputFileType: core.outputFileType,
               bvid: core.bvid,
               cid: page.cid,
@@ -116,12 +135,16 @@ export class DownloadQueue {
         await this.getVideoPages(core);
 
         core.removeAllListeners("update");
-        core.on("update", updateData => {
-          this.pendingUpdates.set(core.id!, updateData);
+        core.on("update", () => {
+          this.pendingUpdates.set(core.id!, core);
           this.flushUpdates();
         });
 
-        await core.start();
+        try {
+          await core.start();
+        } finally {
+          this.releaseController(core);
+        }
       },
       {
         signal: core.abortSignal,
@@ -155,12 +178,16 @@ export class DownloadQueue {
 
           // 重新绑定监听器，防止丢失或重复
           core.removeAllListeners("update");
-          core.on("update", (updateData: any) => {
-            this.pendingUpdates.set(core.id!, updateData);
+          core.on("update", () => {
+            this.pendingUpdates.set(core.id!, core);
             this.flushUpdates();
           });
 
-          await core.resume();
+          try {
+            await core.resume();
+          } finally {
+            this.releaseController(core);
+          }
         },
         {
           signal: core.abortSignal,

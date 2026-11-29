@@ -7,7 +7,6 @@ import type { WebPlayerParams } from "@/service/web-player";
 import { parseLrc } from "@/common/utils/lyrics";
 import { getLyricsByBili } from "@/components/lyrics/get-lyrics";
 import { usePlayList } from "@/store/play-list";
-import { StoreNameMap } from "@shared/store";
 
 type PlayItem = ReturnType<ReturnType<typeof usePlayList.getState>["getPlayItem"]>;
 
@@ -59,16 +58,9 @@ const persistPreference = debounce(async (playItem: PlayItem, offset: number, fo
   try {
     const key = getLyricsKey(playItem);
     if (!key) return;
-    const store = await window.electron.getStore(StoreNameMap.LyricsCache);
-    const prev = store?.[key] || {};
-
-    await window.electron.setStore(StoreNameMap.LyricsCache, {
-      ...(store || {}),
-      [key]: {
-        ...prev,
-        offset: offset ?? 0,
-        fontSize: fontSize ?? 0,
-      },
+    await window.electron.setLyricsCacheItem(key, {
+      offset: offset ?? 0,
+      fontSize: fontSize ?? 0,
     });
   } catch {
     addToast({ color: "danger", title: "保存失败" });
@@ -79,10 +71,7 @@ const loadCachedLyrics = async (playItem: PlayItem) => {
   const key = getLyricsKey(playItem);
   if (!key) return null;
 
-  const store = await window.electron.getStore(StoreNameMap.LyricsCache);
-  if (!store || typeof store !== "object") return null;
-
-  return store[key] ?? null;
+  return window.electron.getLyricsCacheItem(key);
 };
 
 /** 每次加载递增，用于丢弃过期的异步结果 */

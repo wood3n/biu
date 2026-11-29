@@ -11,7 +11,7 @@ import PQueue from "p-queue";
 import type { FullMediaDownloadTask, MediaDownloadChunk } from "./types";
 
 import { UserAgent } from "../../network/user-agent";
-import { appSettingsStore } from "../../store";
+import { getAppSettingsSnapshot } from "../../store";
 import { sanitizeFilename } from "../../utils";
 import { getAudioWebStreamUrl } from "../api/audio-stream-url";
 import { getDashurl } from "../api/dash-url";
@@ -61,7 +61,7 @@ export class DownloadCore extends EventEmitter {
   constructor(task: FullMediaDownloadTask) {
     super();
     this.id = task.id;
-    this.saveDir = appSettingsStore.get("appSettings.downloadPath") || app.getPath("downloads");
+    this.saveDir = getAppSettingsSnapshot().appSettings?.downloadPath || app.getPath("downloads");
     Object.assign(this, task);
     if (!this.title.trim()) {
       this.title = `biu下载-${this.id}`;
@@ -301,7 +301,7 @@ export class DownloadCore extends EventEmitter {
     // 写入 artist / 封面元数据（仅音频）。失败不阻断，文件已下好
     if (this.outputFileType === "audio") {
       const coverBuffer = await fetchCover(this.cover, this.getHeaders());
-      writeAudioTags(this.savePath, { artist: this.artist, coverBuffer });
+      await writeAudioTags(this.savePath, { artist: this.artist, coverBuffer });
     }
 
     await this.deleteTempFiles();
@@ -630,8 +630,16 @@ export class DownloadCore extends EventEmitter {
     });
   }
 
+  /**
+   * 通知进度/状态有变化。高频（每个流 data 事件）调用，因此不在这里构建快照，
+   * 由监听方在节流刷新时调用 getUpdatePayload 读取最新状态。
+   */
   private emitUpdate() {
-    this.emit("update", {
+    this.emit("update");
+  }
+
+  public getUpdatePayload() {
+    return {
       id: this.id,
       status: this.status,
       audioCodecs: this.audioCodecs,
@@ -645,6 +653,6 @@ export class DownloadCore extends EventEmitter {
       convertProgress: this.convertProgress,
       savePath: this.savePath,
       error: this.error,
-    });
+    };
   }
 }

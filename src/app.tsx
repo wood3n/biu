@@ -21,12 +21,16 @@ import "./app.css";
 
 moment.locale("zh-cn");
 
+// mini 播放器与桌面歌词是独立窗口，与主窗口共享会话，无需重复拉取 B 站首页初始化 Cookie
+const isSecondaryWindow = /mini-player|desktop-lyrics/.test(window.location.hash);
+
 export function App() {
   const routeElement = useRoutes(routes);
   const navigate = useNavigate();
   const setUpdate = useAppUpdateStore(s => s.setUpdate);
 
   useEffect(() => {
+    if (isSecondaryWindow) return;
     getCookitFromBSite();
   }, []);
 

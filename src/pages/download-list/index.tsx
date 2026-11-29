@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   Button,
@@ -49,11 +49,16 @@ const DownloadList = () => {
         setDownloadList(payload.data as MediaDownloadTask[]);
       } else if (payload?.type === "update") {
         setDownloadList(prev => {
-          const updateTasks = payload.data;
-          return prev.map(item => {
-            const updateTask = updateTasks.find(t => t.id === item.id);
-            return updateTask ? { ...item, ...updateTask } : item;
+          // 主进程每 500ms 推送一批进度：用 Map 查找，避免 O(n·m)
+          const updateMap = new Map(payload.data.map(t => [t.id, t]));
+          let changed = false;
+          const next = prev.map(item => {
+            const updateTask = updateMap.get(item.id);
+            if (!updateTask) return item;
+            changed = true;
+            return { ...item, ...updateTask };
           });
+          return changed ? next : prev;
         });
       }
     });
@@ -104,7 +109,14 @@ const DownloadList = () => {
       <TableRow key={item.id}>
         <TableCell className="max-w-[280px] truncate">
           <div className="flex items-center space-x-2">
-            <Image radius="md" src={item.cover} width={48} height={48} className="mr-2 object-cover" />
+            <Image
+              radius="md"
+              src={item.cover}
+              params="144w_144h_1c.avif"
+              width={48}
+              height={48}
+              className="mr-2 object-cover"
+            />
             <div className="flex min-w-0 flex-1 flex-col items-start space-y-1 overflow-hidden">
               <div
                 className="group flex max-w-full min-w-0 cursor-pointer items-center space-x-1 hover:underline"
@@ -139,7 +151,20 @@ const DownloadList = () => {
     );
   };
 
-  const filteredList = downloadList.filter(item => fileType === "all" || item.outputFileType === fileType);
+  const filteredList = useMemo(
+    () => downloadList.filter(item => fileType === "all" || item.outputFileType === fileType),
+    [downloadList, fileType],
+  );
+  const groupedList = useMemo(() => {
+    const groups = new Map<string, MediaDownloadTask[]>();
+    for (const item of filteredList) {
+      const key = getStatusGroup(item.status);
+      const group = groups.get(key);
+      if (group) group.push(item);
+      else groups.set(key, [item]);
+    }
+    return groups;
+  }, [filteredList]);
   const hasFailed = downloadList.some(item => item.status === "failed");
 
   return (
@@ -192,8 +217,8 @@ const DownloadList = () => {
             <Empty />
           ) : (
             StatusGroups.map(group => {
-              const groupItems = filteredList.filter(item => getStatusGroup(item.status) === group.key);
-              if (groupItems.length === 0) {
+              const groupItems = groupedList.get(group.key);
+              if (!groupItems?.length) {
                 return null;
               }
 

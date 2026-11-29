@@ -9,6 +9,9 @@ import { channel } from "../ipc/channel";
 const { autoUpdater } = electronUpdater;
 
 let checkForUpdatesInterval: NodeJS.Timeout | null = null;
+let initialCheckTimer: NodeJS.Timeout | null = null;
+/** 启动后延迟首次检查更新，避免与窗口加载、首屏请求争抢资源 */
+const INITIAL_CHECK_DELAY = 30 * 1000;
 function setupAutoUpdater({ getMainWindow }: { getMainWindow: () => BrowserWindow | null }) {
   autoUpdater.logger = log;
   log.transports.file.level = "info";
@@ -57,7 +60,10 @@ function setupAutoUpdater({ getMainWindow }: { getMainWindow: () => BrowserWindo
     });
   });
 
-  autoUpdater.checkForUpdates();
+  initialCheckTimer = setTimeout(() => {
+    initialCheckTimer = null;
+    autoUpdater.checkForUpdates();
+  }, INITIAL_CHECK_DELAY);
   checkForUpdatesInterval = setInterval(
     () => {
       autoUpdater.checkForUpdates();
@@ -67,6 +73,10 @@ function setupAutoUpdater({ getMainWindow }: { getMainWindow: () => BrowserWindo
 }
 
 const stopCheckForUpdates = () => {
+  if (initialCheckTimer) {
+    clearTimeout(initialCheckTimer);
+    initialCheckTimer = null;
+  }
   if (checkForUpdatesInterval) {
     clearInterval(checkForUpdatesInterval);
     checkForUpdatesInterval = null;

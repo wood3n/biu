@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, Modal, ModalBody, ModalContent, ModalHeader, Tab, Tabs, addToast } from "@heroui/react";
 
 import { usePlayList } from "@/store/play-list";
-import { StoreNameMap } from "@shared/store";
 
 import type { AdoptLyricsHandler } from "./netease-tab";
 
@@ -149,11 +148,8 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted, target }: Pr
       };
 
       try {
-        const store = await window.electron.getStore(StoreNameMap.LyricsCache);
-        const key = `${current.bvid}-${current.cid}`;
-        const prev = store?.[key] || {};
-        const nextStore = { ...(store ?? {}), [key]: { ...prev, ...nextLyrics } };
-        await window.electron.setStore(StoreNameMap.LyricsCache, nextStore);
+        // 按条合并写入，避免整份歌词缓存在 IPC 上往返
+        await window.electron.setLyricsCacheItem(`${current.bvid}-${current.cid}`, nextLyrics);
         onLyricsAdopted?.(lyricsText, tLyricsText);
         return true;
       } catch {

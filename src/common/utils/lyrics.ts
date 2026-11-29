@@ -199,10 +199,20 @@ export function pickNeteaseLyrics(res?: GetLyricsByNeteaseResponse | null) {
  */
 export function findActiveLyricIndex(lyrics: LyricLine[], currentMs: number): number {
   if (!lyrics.length) return -1;
-  for (let i = lyrics.length - 1; i >= 0; i -= 1) {
-    if (currentMs >= lyrics[i].time) return i;
+  // 歌词已按时间排序（parseLyrics 保证）：二分查找最后一个 time <= currentMs 的行，桌面歌词逐帧调用
+  let lo = 0;
+  let hi = lyrics.length - 1;
+  let found = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lyrics[mid].time <= currentMs) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return 0;
+  return found;
 }
 
 /** 估算一句歌词的演唱时长（毫秒）：中日韩字符按字计，其他文字按单词计 */

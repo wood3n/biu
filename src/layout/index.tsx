@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { lazy, Suspense, useEffect } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { Outlet, useLocation } from "react-router";
 
@@ -6,17 +6,19 @@ import log from "electron-log/renderer";
 
 import ConfirmModal from "@/components/confirm-modal";
 import Fallback from "@/components/error-fallback";
-import FavoritesSelectModal from "@/components/favorites-select-modal";
-import FullScreenPlayer from "@/components/full-screen-player";
 import PlayListDrawer from "@/components/music-playlist-drawer";
-import ReleaseNoteModal from "@/components/release-note-modal";
-import VideoPagesDownloadSelectModal from "@/components/video-pages-download-select-modal";
 import PlayBar from "@/layout/playbar";
 import { useUser } from "@/store/user";
 
 import Navbar from "./navbar";
 import SideNav from "./side";
 import { useDesktopLyricsBridge } from "./use-desktop-lyrics-bridge";
+
+// 弹窗与全屏播放器不影响首屏，拆包后在首屏渲染后异步加载
+const FavoritesSelectModal = lazy(() => import("@/components/favorites-select-modal"));
+const FullScreenPlayer = lazy(() => import("@/components/full-screen-player"));
+const ReleaseNoteModal = lazy(() => import("@/components/release-note-modal"));
+const VideoPagesDownloadSelectModal = lazy(() => import("@/components/video-pages-download-select-modal"));
 
 const Layout = () => {
   const updateUser = useUser(state => state.updateUser);
@@ -44,7 +46,9 @@ const Layout = () => {
               <Navbar />
             </div>
             <div className="min-h-0 flex-1 overflow-hidden">
-              <Outlet />
+              <Suspense fallback={null}>
+                <Outlet />
+              </Suspense>
             </div>
           </div>
         </div>
@@ -52,12 +56,14 @@ const Layout = () => {
           <PlayBar />
         </div>
       </div>
-      <FavoritesSelectModal />
       <ConfirmModal />
-      <VideoPagesDownloadSelectModal />
-      <ReleaseNoteModal />
       <PlayListDrawer />
-      <FullScreenPlayer />
+      <Suspense fallback={null}>
+        <FavoritesSelectModal />
+        <VideoPagesDownloadSelectModal />
+        <ReleaseNoteModal />
+        <FullScreenPlayer />
+      </Suspense>
     </ErrorBoundary>
   );
 };

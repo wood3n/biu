@@ -33,8 +33,8 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
       adopt: s.adopt,
     })),
   );
-  const { currentTime } = usePlayProgress();
-  const currentMs = currentTime * 1000 + offset;
+  // 只订阅当前行索引：进度每秒更新约 4 次，行索引变化时才需要重渲染整份歌词
+  const activeIndex = usePlayProgress(s => findActiveLyricIndex(lyrics, s.currentTime * 1000 + offset));
 
   const {
     isOpen: isSearchOpen,
@@ -47,8 +47,6 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
   useEffect(() => useCurrentLyrics.getState().acquire(), []);
 
   const findTranslation = useMemo(() => createTranslationLookup(translatedLyrics), [translatedLyrics]);
-
-  const activeIndex = useMemo(() => findActiveLyricIndex(lyrics, currentMs), [currentMs, lyrics]);
 
   const updateCenterPadding = useCallback(() => {
     if (activeIndex < 0) {

@@ -9,6 +9,7 @@ import { immer } from "zustand/middleware/immer";
 
 import { getPlayModeList, PlayMode } from "@/common/constants/audio";
 import { getAudioUrl, getDashUrl, isUrlValid } from "@/common/utils/audio";
+import { createDeferredLocalStorage } from "@/common/utils/persist-storage";
 import { beginPlayReport, endPlayReport, reportHeartbeat } from "@/common/utils/play-report";
 import { stripHtml } from "@/common/utils/str";
 import { formatUrlProtocol } from "@/common/utils/url";
@@ -276,6 +277,15 @@ export const isSame = (
   }
   return false;
 };
+
+/**
+ * 当前播放项 selector。immer 结构共享下仅当前项本身变化时返回新引用，
+ * 组件用它订阅可避免队列中其他项变化（封面回填、增删）引起的重渲染。
+ */
+export const selectPlayItem = (state: { list: PlayData[]; playId?: string }) =>
+  state.list.find(item => item.id === state.playId);
+
+export const selectListLength = (state: { list: PlayData[] }) => state.list.length;
 
 const shouldReportPlayRecord = (item?: { type: PlayDataType; source?: "local" | "online" }) =>
   item?.type === "mv" && item?.source !== "local";
@@ -987,6 +997,8 @@ export const usePlayList = create<State & Action>()(
     }),
     {
       name: "play-list-store",
+      // 队列可能很长，延迟合并写入，避免每次 set 同步序列化整个队列
+      storage: createDeferredLocalStorage(),
       partialize: state => ({
         isMuted: state.isMuted,
         volume: state.volume,

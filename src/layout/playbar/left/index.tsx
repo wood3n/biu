@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect } from "react";
 import { useNavigate } from "react-router";
 
 import { Chip } from "@heroui/react";
@@ -11,7 +11,7 @@ import MusicFavButton from "@/components/music-fav-button";
 import MusicThumb from "@/components/music-thumb";
 import { useLocateLocalSong } from "@/store/locate-local-song";
 import { useModalStore } from "@/store/modal";
-import { usePlayList } from "@/store/play-list";
+import { selectPlayItem, usePlayList } from "@/store/play-list";
 import { useUser } from "@/store/user";
 
 import PageListDrawer from "./page-list";
@@ -20,10 +20,7 @@ const LeftControl = () => {
   const navigate = useNavigate();
   const user = useUser(s => s.user);
   const open = useModalStore(s => s.openFullScreenPlayer);
-  const list = usePlayList(s => s.list);
-  const playId = usePlayList(s => s.playId);
-
-  const playItem = useMemo(() => list.find(item => item.id === playId), [list, playId]);
+  const playItem = usePlayList(selectPlayItem);
   const isLocal = Boolean(playItem && playItem.source === "local");
   // 标题始终可点：本地歌跳本地音乐页并定位该行，非本地歌开 B 站视频链接
   const isClickable = Boolean(playItem);
@@ -67,7 +64,7 @@ const LeftControl = () => {
           classNames={{
             wrapper: "flex-none",
           }}
-          params="672w_378h_1c.avif"
+          params="168w_168h_1c.avif"
           emptyPlaceholder={<RiMusic2Line />}
         />
         <div className="text-primary absolute top-0 left-0 z-10 flex h-full w-full items-center justify-center overflow-hidden rounded-md bg-[rgba(0,0,0,0.5)] opacity-0 group-hover:opacity-100">

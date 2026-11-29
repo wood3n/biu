@@ -59,7 +59,7 @@ const MenuItem: React.FC<MenuItemProps> = ({
     return (
       <Avatar
         name={title}
-        src={cover ? `${cover}@672w_378h_1c.avif` : undefined}
+        src={cover ? `${cover}@120w_120h_1c.avif` : undefined}
         showFallback
         radius="md"
         fallback={icon}

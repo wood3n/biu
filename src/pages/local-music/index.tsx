@@ -20,7 +20,7 @@ import ScrollContainer, { type ScrollRefObject } from "@/components/scroll-conta
 import SearchButton from "@/components/search-button";
 import { useLocateLocalSong } from "@/store/locate-local-song";
 import { useModalStore } from "@/store/modal";
-import { usePlayList } from "@/store/play-list";
+import { selectPlayItem, usePlayList } from "@/store/play-list";
 import { useSettings } from "@/store/settings";
 
 import type { BatchResultItem } from "./batch-result";
@@ -38,15 +38,12 @@ const skeletonRows = 10;
 const LocalMusicPage = () => {
   const localDirs = useSettings(s => s.localMusicDirs);
   const updateSettings = useSettings(s => s.update);
-  const { onOpenConfirmModal } = useModalStore();
+  const onOpenConfirmModal = useModalStore(s => s.onOpenConfirmModal);
   const [list, setList] = useState<LocalMusicItem[]>([]);
   const [selectedDir, setSelectedDir] = useState<string>("all");
   const [keyword, setKeyword] = useState<string>("");
   const scrollRef = useRef<ScrollRefObject | null>(null);
-  const playId = usePlayList(s => s.playId);
-  const playList = usePlayList(s => s.list);
-
-  const playItem = useMemo(() => playList.find(item => item.id === playId), [playId, playList]);
+  const playItem = usePlayList(selectPlayItem);
 
   const { progress: matchProgress, start: startBatchMatch } = useBatchMatchLyrics();
 

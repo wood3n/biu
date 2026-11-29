@@ -24,6 +24,10 @@ declare global {
     setStore: <N extends StoreName>(name: N, value: StoreDataMap[N]) => Promise<void>;
     /** 清除指定name的存储值 */
     clearStore: (name: StoreName) => Promise<void>;
+    /** 读取单条歌词缓存，不存在返回 null */
+    getLyricsCacheItem: (key: string) => Promise<MusicLyrics | null>;
+    /** 将 patch 合并进单条歌词缓存；传 null 删除该条 */
+    setLyricsCacheItem: (key: string, patch: Partial<MusicLyrics> | null) => Promise<void>;
     /** 打开系统目录选择对话框，返回选中的目录路径 */
     selectDirectory: (title?: string) => Promise<string | null>;
     /** 打开系统目录选择对话框（可多选），返回选中的目录路径列表，取消时为空数组 */

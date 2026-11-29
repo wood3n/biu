@@ -11,18 +11,18 @@ import {
 
 import { SEEK_STEP } from "@/common/constants/audio";
 import IconButton from "@/components/icon-button";
-import { usePlayList } from "@/store/play-list";
+import { selectListLength, usePlayList } from "@/store/play-list";
 
 const MusicPlayControl = () => {
   const prev = usePlayList(state => state.prev);
   const next = usePlayList(state => state.next);
-  const list = usePlayList(state => state.list);
+  const listLength = usePlayList(selectListLength);
   const togglePlay = usePlayList(state => state.togglePlay);
   const isPlaying = usePlayList(state => state.isPlaying);
   const seekBy = usePlayList(state => state.seekBy);
 
-  const isEmptyPlayList = list.length === 0;
-  const isSingle = list.length === 1;
+  const isEmptyPlayList = listLength === 0;
+  const isSingle = listLength === 1;
 
   return (
     <div className="flex items-center justify-center space-x-5">

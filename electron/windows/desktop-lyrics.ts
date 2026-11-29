@@ -13,7 +13,7 @@ import {
 
 import { channel } from "../ipc/channel";
 import { destroyMiniPlayer } from "../mini-player";
-import { desktopLyricsStore } from "../store";
+import { desktopLyricsStore, getDesktopLyricsSnapshot } from "../store";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,7 +30,7 @@ const stateListeners = new Set<(state: DesktopLyricsState) => void>();
 const isAlive = (win: BrowserWindow | null): win is BrowserWindow => Boolean(win && !win.isDestroyed());
 
 export function getDesktopLyricsState(): DesktopLyricsState {
-  const { visible, locked, fontSize, colorPreset, showTranslation } = desktopLyricsStore.store;
+  const { visible, locked, fontSize, colorPreset, showTranslation } = getDesktopLyricsSnapshot();
   return { visible, locked, fontSize, colorPreset, showTranslation };
 }
 
@@ -59,7 +59,7 @@ function broadcastState() {
 /** 计算初始位置：优先使用保存的位置（需仍在某个显示器内），否则主屏底部居中 */
 function resolveBounds(fontSize: number) {
   const height = getDesktopLyricsWindowHeight(fontSize);
-  const saved = desktopLyricsStore.get("bounds");
+  const saved = getDesktopLyricsSnapshot().bounds;
 
   if (saved) {
     const display = screen.getDisplayMatching({ ...saved, height });
@@ -101,7 +101,7 @@ function applyLocked(locked: boolean) {
 }
 
 function createWindow() {
-  const { fontSize, locked } = desktopLyricsStore.store;
+  const { fontSize, locked } = getDesktopLyricsSnapshot();
   const bounds = resolveBounds(fontSize);
 
   lyricsWindow = new BrowserWindow({
@@ -178,7 +178,7 @@ export function initDesktopLyrics(options: { getMainWindow: () => BrowserWindow 
 
 /** 启动时按上次状态恢复 */
 export function restoreDesktopLyrics() {
-  if (desktopLyricsStore.get("visible") && !isAlive(lyricsWindow)) {
+  if (getDesktopLyricsSnapshot().visible && !isAlive(lyricsWindow)) {
     createWindow();
   }
 }
@@ -200,7 +200,7 @@ function hideDesktopLyrics() {
 }
 
 export function toggleDesktopLyrics() {
-  if (desktopLyricsStore.get("visible") && isAlive(lyricsWindow)) {
+  if (getDesktopLyricsSnapshot().visible && isAlive(lyricsWindow)) {
     hideDesktopLyrics();
   } else {
     showDesktopLyrics();
@@ -262,14 +262,14 @@ export function openFullScreenPlayerFromDesktopLyrics() {
 /** 锁定状态下，渲染端悬停在解锁按钮上时临时恢复鼠标事件 */
 export function setDesktopLyricsIgnoreMouse(ignore: boolean) {
   if (!isAlive(lyricsWindow)) return;
-  if (!desktopLyricsStore.get("locked")) return;
+  if (!getDesktopLyricsSnapshot().locked) return;
   lyricsWindow.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined);
 }
 
 /** 渲染端拖动/调整宽度；高度始终由字号决定 */
 export function setDesktopLyricsBounds(next: { x?: number; y?: number; width?: number }) {
   if (!isAlive(lyricsWindow)) return;
-  if (desktopLyricsStore.get("locked")) return;
+  if (getDesktopLyricsSnapshot().locked) return;
   const current = lyricsWindow.getBounds();
   const toInt = (value: number | undefined, fallback: number) =>
     typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;

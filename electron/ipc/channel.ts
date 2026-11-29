@@ -6,6 +6,8 @@ export const channel = {
     get: "store:get",
     set: "store:set",
     clear: "store:clear",
+    getLyricsCacheItem: "store:get-lyrics-cache-item",
+    setLyricsCacheItem: "store:set-lyrics-cache-item",
   },
   dialog: {
     selectDirectory: "dialog:select-directory",

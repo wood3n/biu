@@ -1,6 +1,7 @@
+import type { File as TagFile } from "node-taglib-sharp";
+
 import { ipcMain } from "electron";
 import log from "electron-log";
-import { File as TagFile } from "node-taglib-sharp";
 import { fileURLToPath } from "node:url";
 
 import { getLyricsByLrclib, getLyricsByLrclibExact, type SeachSongByLrclibParams } from "./api/lrclib-lyric";
@@ -11,6 +12,7 @@ import {
   type SearchSongByNeteaseParams,
 } from "./api/netease-lyric";
 import { channel } from "./channel";
+import { loadTaglib } from "./download/audio-tags";
 
 /**
  * 将渲染端传来的本地文件标识转换为真实文件系统路径。
@@ -30,11 +32,12 @@ export function resolveLocalPath(input: string): string {
 }
 
 /** 读取本地音频文件内嵌的歌词文本，无则返回 null */
-function readLocalLyrics(filePathOrUrl: string): string | null {
+async function readLocalLyrics(filePathOrUrl: string): Promise<string | null> {
   const filePath = resolveLocalPath(filePathOrUrl);
   let file: TagFile | undefined;
   try {
-    file = TagFile.createFromPath(filePath);
+    const { File } = await loadTaglib();
+    file = File.createFromPath(filePath);
     const lyrics = file.tag.lyrics;
     return lyrics && lyrics.trim() ? lyrics : null;
   } catch (err) {
@@ -46,11 +49,12 @@ function readLocalLyrics(filePathOrUrl: string): string | null {
 }
 
 /** 将歌词文本写回本地音频文件的标签，返回是否成功 */
-function writeLocalLyrics(filePathOrUrl: string, lyrics: string): boolean {
+async function writeLocalLyrics(filePathOrUrl: string, lyrics: string): Promise<boolean> {
   const filePath = resolveLocalPath(filePathOrUrl);
   let file: TagFile | undefined;
   try {
-    file = TagFile.createFromPath(filePath);
+    const { File } = await loadTaglib();
+    file = File.createFromPath(filePath);
     file.tag.lyrics = lyrics ?? "";
     file.save();
     return true;

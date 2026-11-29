@@ -8,11 +8,12 @@ import { applyProxySettings } from "./ipc/app";
 import { channel } from "./ipc/channel";
 import { quitAndSaveTasks } from "./ipc/download";
 import { registerIpcHandlers } from "./ipc/index";
+import { flushLyricsCache } from "./lyrics-cache";
 import { destroyMiniPlayer } from "./mini-player";
 import { injectAuthCookie } from "./network/cookie";
 import { installWebRequestInterceptors } from "./network/interceptor";
 import { registerAllShortcuts, unregisterAllShortcuts } from "./shortcut";
-import { appSettingsStore } from "./store";
+import { getAppSettingsSnapshot } from "./store";
 import { autoUpdater, setupAutoUpdater, stopCheckForUpdates } from "./updater";
 import { getWindowIcon } from "./utils";
 import {
@@ -116,7 +117,7 @@ function createWindow() {
 
   // 从store获取配置，判断是否关闭窗口时隐藏还是退出程序
   mainWindow.on("close", event => {
-    const closeWindowOption = appSettingsStore.get("appSettings").closeWindowOption;
+    const closeWindowOption = getAppSettingsSnapshot().appSettings.closeWindowOption;
 
     if ((app as any).quitting) {
       return;
@@ -145,7 +146,7 @@ if (!gotTheLock) {
 } else {
   app.whenReady().then(() => {
     try {
-      const settings = appSettingsStore.get("appSettings");
+      const settings = getAppSettingsSnapshot().appSettings;
       applyProxySettings(settings?.proxySettings).catch(error => {
         log.error("[main] Failed to apply proxy settings on startup:", error);
       });
@@ -194,6 +195,12 @@ if (!gotTheLock) {
       quitAndSaveTasks();
     } catch (err) {
       log.error("[main] quitAndSaveTasks failed:", err);
+    }
+
+    try {
+      flushLyricsCache();
+    } catch (err) {
+      log.error("[main] flushLyricsCache failed:", err);
     }
 
     try {
