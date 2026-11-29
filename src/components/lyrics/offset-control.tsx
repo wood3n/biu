@@ -5,7 +5,7 @@ import { RiResetLeftLine, RiSlowDownLine, RiSpeedUpLine, RiTimeLine } from "@rem
 import clsx from "classnames";
 
 import IconButton from "../icon-button";
-import { LYRICS_OFFSET_LIMIT, LYRICS_OFFSET_STEP, normalizeLyricsOffset } from "./offset";
+import { getSliderRange, LYRICS_OFFSET_LIMIT, LYRICS_OFFSET_STEP, normalizeLyricsOffset } from "./offset";
 
 /** 微调按钮每次调整量（毫秒） */
 const NUDGE_MS = 100;
@@ -22,14 +22,18 @@ const nudgeClass = "bg-foreground/10 text-foreground hover:bg-foreground/20 min-
 
 const OffsetControl = ({ value, onChange, onOpenChange }: OffsetControlProps) => {
   const [open, setOpen] = useState(false);
+  // 打开时确定滑块范围，拖动中只扩不缩，避免范围变化导致滑块跳动
+  const [baseRange, setBaseRange] = useState(() => getSliderRange(value));
+  const sliderRange = Math.max(baseRange, getSliderRange(value));
   const isAdjusted = value !== 0;
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
+      if (next) setBaseRange(getSliderRange(value));
       setOpen(next);
       onOpenChange?.(next);
     },
-    [onOpenChange],
+    [onOpenChange, value],
   );
 
   const nudge = (delta: number) => onChange(normalizeLyricsOffset(value + delta));
@@ -97,8 +101,8 @@ const OffsetControl = ({ value, onChange, onOpenChange }: OffsetControlProps) =>
           </div>
           <Slider
             aria-label="歌词偏移"
-            minValue={-LYRICS_OFFSET_LIMIT}
-            maxValue={LYRICS_OFFSET_LIMIT}
+            minValue={-sliderRange}
+            maxValue={sliderRange}
             step={LYRICS_OFFSET_STEP}
             value={value}
             fillOffset={0}
