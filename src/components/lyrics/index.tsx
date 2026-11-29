@@ -7,6 +7,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { createTranslationLookup, findActiveLyricIndex } from "@/common/utils/lyrics";
 import { useCurrentLyrics } from "@/store/current-lyrics";
+import { usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
 
 import IconButton from "../icon-button";
@@ -42,6 +43,8 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
   );
   // 只订阅当前行索引：进度每秒更新约 4 次，行索引变化时才需要重渲染整份歌词
   const activeIndex = usePlayProgress(s => findActiveLyricIndex(lyrics, s.currentTime * 1000 + offset));
+  // 对齐按钮只在暂停时显示：先暂停在某句开唱处，再点该句对齐
+  const isPlaying = usePlayList(s => s.isPlaying);
 
   const {
     isOpen: isSearchOpen,
@@ -193,18 +196,20 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
         {translation ? (
           <div className="mt-1 text-sm break-words whitespace-pre-wrap text-white/80">{translation}</div>
         ) : null}
-        <Tooltip closeDelay={0} placement="left" content="这句开唱时点击，把歌词对齐到当前进度">
-          <Button
-            size="sm"
-            radius="full"
-            aria-label="对齐到此句"
-            onPress={() => alignToLine(line)}
-            startContent={<RiFocus3Line size={14} />}
-            className="bg-foreground/20 text-foreground hover:bg-foreground/30 absolute top-1/2 right-0 h-7 min-w-0 -translate-y-1/2 gap-1 px-2 text-xs opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100"
-          >
-            对齐
-          </Button>
-        </Tooltip>
+        {!isPlaying && (
+          <Tooltip closeDelay={0} placement="left" content="暂停在这句开唱处时点击，把歌词对齐到当前进度">
+            <Button
+              size="sm"
+              radius="full"
+              aria-label="对齐到此句"
+              onPress={() => alignToLine(line)}
+              startContent={<RiFocus3Line size={14} />}
+              className="bg-foreground/20 text-foreground hover:bg-foreground/30 absolute top-1/2 right-0 h-7 min-w-0 -translate-y-1/2 gap-1 px-2 text-xs opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100"
+            >
+              对齐
+            </Button>
+          </Tooltip>
+        )}
       </div>
     );
   };
