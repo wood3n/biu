@@ -8,15 +8,22 @@ import { applyProxySettings } from "./ipc/app";
 import { channel } from "./ipc/channel";
 import { quitAndSaveTasks } from "./ipc/download";
 import { registerIpcHandlers } from "./ipc/index";
+import { flushLyricsCache } from "./lyrics-cache";
 import { destroyMiniPlayer } from "./mini-player";
 import { injectAuthCookie } from "./network/cookie";
 import { installWebRequestInterceptors } from "./network/interceptor";
 import { registerAllShortcuts, unregisterAllShortcuts } from "./shortcut";
-import { appSettingsStore } from "./store";
+import { getAppSettingsSnapshot } from "./store";
 import { autoUpdater, setupAutoUpdater, stopCheckForUpdates } from "./updater";
 import { getWindowIcon } from "./utils";
+import {
+  destroyDesktopLyricsWindow,
+  initDesktopLyrics,
+  onDesktopLyricsStateChange,
+  restoreDesktopLyrics,
+} from "./windows/desktop-lyrics";
 import { setupWindowsThumbar } from "./windows/thumbar";
-import { createTray, destroyTray } from "./windows/tray"; // 托盘功能
+import { createTray, destroyTray, refreshTrayMenu } from "./windows/tray"; // 托盘功能
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,7 +117,7 @@ function createWindow() {
 
   // 从store获取配置，判断是否关闭窗口时隐藏还是退出程序
   mainWindow.on("close", event => {
-    const closeWindowOption = appSettingsStore.get("appSettings").closeWindowOption;
+    const closeWindowOption = getAppSettingsSnapshot().appSettings.closeWindowOption;
 
     if ((app as any).quitting) {
       return;
@@ -125,6 +132,11 @@ function createWindow() {
       }
     }
   });
+
+  // 主窗口真正关闭时一并关闭桌面歌词，否则其存在会阻止 window-all-closed 退出应用
+  mainWindow.on("closed", () => {
+    destroyDesktopLyricsWindow();
+  });
 }
 
 const gotTheLock = app.requestSingleInstanceLock();
@@ -134,7 +146,7 @@ if (!gotTheLock) {
 } else {
   app.whenReady().then(() => {
     try {
-      const settings = appSettingsStore.get("appSettings");
+      const settings = getAppSettingsSnapshot().appSettings;
       applyProxySettings(settings?.proxySettings).catch(error => {
         log.error("[main] Failed to apply proxy settings on startup:", error);
       });
@@ -142,6 +154,7 @@ if (!gotTheLock) {
       log.error("[main] Failed to read proxy settings from store:", error);
     }
 
+    initDesktopLyrics({ getMainWindow: () => mainWindow });
     createWindow();
     injectAuthCookie();
 
@@ -165,7 +178,10 @@ if (!gotTheLock) {
           app.quit();
         },
       });
+      onDesktopLyricsStateChange(() => refreshTrayMenu());
     }
+
+    restoreDesktopLyrics();
   });
 
   app.on("activate", () => mainWindow?.show());
@@ -182,12 +198,19 @@ if (!gotTheLock) {
     }
 
     try {
+      flushLyricsCache();
+    } catch (err) {
+      log.error("[main] flushLyricsCache failed:", err);
+    }
+
+    try {
       destroyTray();
     } catch (err) {
       log.warn("[main] destroyTray failed:", err);
     }
 
     destroyMiniPlayer();
+    destroyDesktopLyricsWindow();
 
     stopCheckForUpdates();
     autoUpdater.removeAllListeners();

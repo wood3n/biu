@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, Modal, ModalBody, ModalContent, ModalHeader, Tab, Tabs, addToast } from "@heroui/react";
 
 import { usePlayList } from "@/store/play-list";
-import { StoreNameMap } from "@shared/store";
 
 import type { AdoptLyricsHandler } from "./netease-tab";
 
@@ -13,13 +12,20 @@ import NeteaseTab from "./netease-tab";
 const NETEASE_TYPE_SONG = 1;
 const DEFAULT_LIMIT = 20;
 
+/** 指定目标本地文件：不跟随当前播放，关键词预填，采用时写回该文件 */
+export interface LyricsSearchTarget {
+  path: string;
+  keyword: string;
+}
+
 interface Props {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onLyricsAdopted?: (lyricsText?: string, tLyricsText?: string) => void;
+  target?: LyricsSearchTarget;
 }
 
-const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => {
+const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted, target }: Props) => {
   const playId = usePlayList(state => state.playId);
   const getPlayItem = usePlayList(state => state.getPlayItem);
   const [keyword, setKeyword] = useState("");
@@ -41,13 +47,15 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => 
 
   useEffect(() => {
     if (!isOpen) return;
-    const playItem = getPlayItem();
-    if (playItem) {
-      setKeyword(playItem.pageTitle || playItem.title);
-      setNeteaseSongs([]);
-      setLrclibSongs([]);
-    }
-  }, [playId, isOpen, getPlayItem]);
+    const playItem = target ? undefined : getPlayItem();
+    const initial = target ? target.keyword : playItem && (playItem.pageTitle || playItem.title);
+    if (initial === undefined) return;
+    // 同步写 ref：下方「打开即搜索」的 effect 在同一轮执行，读不到尚未提交的 keyword
+    keywordRef.current = initial;
+    setKeyword(initial);
+    setNeteaseSongs([]);
+    setLrclibSongs([]);
+  }, [playId, isOpen, getPlayItem, target]);
 
   useEffect(() => {
     keywordRef.current = keyword;
@@ -104,6 +112,29 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => 
       if (!lyricsText && !tLyricsText) return false;
 
       const current = getPlayItem();
+
+      // 本地文件（指定目标或当前播放）：将歌词写回音频文件自身的标签，单文件可移植
+      if (target || current?.source === "local") {
+        const source = target?.path ?? current?.audioUrl;
+        if (!source) {
+          addToast({ title: "当前播放信息缺失，无法保存歌词", color: "warning" });
+          return false;
+        }
+        try {
+          const ok = await window.electron.writeLocalLyrics(source, lyricsText ?? tLyricsText ?? "");
+          if (!ok) {
+            addToast({ title: "歌词写入文件失败", color: "danger" });
+            return false;
+          }
+          onLyricsAdopted?.(lyricsText, tLyricsText);
+          return true;
+        } catch {
+          addToast({ title: "歌词写入文件失败", color: "danger" });
+          return false;
+        }
+      }
+
+      // B 站在线曲目：缓存进 Store
       const cid = current?.cid ? Number(current.cid) : undefined;
 
       if (!current?.bvid || cid === undefined || Number.isNaN(cid)) {
@@ -117,11 +148,8 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => 
       };
 
       try {
-        const store = await window.electron.getStore(StoreNameMap.LyricsCache);
-        const key = `${current.bvid}-${current.cid}`;
-        const prev = store?.[key] || {};
-        const nextStore = { ...(store ?? {}), [key]: { ...prev, ...nextLyrics } };
-        await window.electron.setStore(StoreNameMap.LyricsCache, nextStore);
+        // 按条合并写入，避免整份歌词缓存在 IPC 上往返
+        await window.electron.setLyricsCacheItem(`${current.bvid}-${current.cid}`, nextLyrics);
         onLyricsAdopted?.(lyricsText, tLyricsText);
         return true;
       } catch {
@@ -129,7 +157,7 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => 
         return false;
       }
     },
-    [getPlayItem, onLyricsAdopted],
+    [getPlayItem, onLyricsAdopted, target],
   );
 
   const handleOpenChange = useCallback(

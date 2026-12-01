@@ -8,7 +8,7 @@ import clx from "classnames";
 import { formatNumber } from "@/common/utils/number";
 import { formatDuration } from "@/common/utils/time";
 import Image from "@/components/image";
-import { isSame, usePlayList } from "@/store/play-list";
+import { isSame, selectPlayItem, usePlayList } from "@/store/play-list";
 import { useSettings } from "@/store/settings";
 
 import type { ContextMenuItem } from "../context-menu";
@@ -53,10 +53,8 @@ const MusicListItem = ({
   hidePubTime,
 }: Props) => {
   const navigate = useNavigate();
-  const playId = usePlayList(state => state.playId);
-  const list = usePlayList(state => state.list);
-  const playItem = list.find(item => item.id === playId);
-  const isPlay = isSame(playItem, { type, bvid, sid });
+  // 只订阅布尔结果：列表行很多，订阅整个队列会让每行在队列任意变化时重渲染
+  const isPlay = usePlayList(state => isSame(selectPlayItem(state), { type, bvid, sid }));
   const displayMode = useSettings(state => state.displayMode);
   const isCompact = displayMode === "compact";
 
@@ -96,7 +94,7 @@ const MusicListItem = ({
                   width="100%"
                   height="100%"
                   className="m-0"
-                  params="672w_378h_1c.avif"
+                  params="144w_144h_1c.avif"
                 />
                 {!isPlay && typeof onPress === "function" && (
                   <div className="absolute inset-0 z-20 flex items-center justify-center rounded-md bg-[rgba(0,0,0,0.35)] opacity-0 group-hover:opacity-100">

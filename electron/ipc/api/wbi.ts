@@ -17,7 +17,7 @@ const getMixinKey = (orig: string) =>
     .slice(0, 32);
 
 // 获取最新的 img_key 和 sub_key
-const getWbiKeys = async (cookie: string) => {
+const fetchWbiKeys = async (cookie: string) => {
   try {
     const { body } = await got.get("https://api.bilibili.com/x/web-interface/nav", {
       headers: {
@@ -39,6 +39,31 @@ const getWbiKeys = async (cookie: string) => {
     log.error("Failed to get Wbi keys:", error);
     return { img_key: "", sub_key: "" };
   }
+};
+
+/** wbi key 每天才轮换一次，缓存 1 小时；并发请求共享同一次获取 */
+const WBI_KEYS_TTL = 60 * 60 * 1000;
+let cachedWbiKeys: { img_key: string; sub_key: string; expiresAt: number } | null = null;
+let pendingWbiKeys: Promise<{ img_key: string; sub_key: string }> | null = null;
+
+const getWbiKeys = async (cookie: string) => {
+  if (cachedWbiKeys && cachedWbiKeys.expiresAt > Date.now()) {
+    return cachedWbiKeys;
+  }
+  if (!pendingWbiKeys) {
+    pendingWbiKeys = fetchWbiKeys(cookie)
+      .then(keys => {
+        // 获取失败（空 key）不缓存，下次重试
+        if (keys.img_key && keys.sub_key) {
+          cachedWbiKeys = { ...keys, expiresAt: Date.now() + WBI_KEYS_TTL };
+        }
+        return keys;
+      })
+      .finally(() => {
+        pendingWbiKeys = null;
+      });
+  }
+  return pendingWbiKeys;
 };
 
 // 为请求参数进行 wbi 签名

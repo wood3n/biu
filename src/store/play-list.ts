@@ -1,7 +1,6 @@
 import { addToast } from "@heroui/react";
 import log from "electron-log/renderer";
-import { shuffle } from "es-toolkit/array";
-import { remove } from "es-toolkit/array";
+import { remove, sample } from "es-toolkit/array";
 import { uniqueId } from "es-toolkit/compat";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -9,6 +8,7 @@ import { immer } from "zustand/middleware/immer";
 
 import { getPlayModeList, PlayMode } from "@/common/constants/audio";
 import { getAudioUrl, getDashUrl, isUrlValid } from "@/common/utils/audio";
+import { createDeferredLocalStorage } from "@/common/utils/persist-storage";
 import { beginPlayReport, endPlayReport, reportHeartbeat } from "@/common/utils/play-report";
 import { stripHtml } from "@/common/utils/str";
 import { formatUrlProtocol } from "@/common/utils/url";
@@ -84,6 +84,8 @@ interface State {
   nextId?: string;
   /** 是否在随机播放模式下保持视频分集顺序 */
   shouldKeepPagesOrderInRandomPlayMode: boolean;
+  /** 随机播放模式下本轮已播放的 id，全部播完后开始新一轮 */
+  randomPlayedIds: string[];
 }
 
 export interface PlayItem {
@@ -106,6 +108,8 @@ interface Action {
   togglePlayMode: () => void;
   setRate: (rate: number) => void; // 0.5-2.0
   seek: (s: number) => void;
+  /** 基于当前进度增减（秒），限制在 [0, duration] */
+  seekBy: (delta: number) => void;
   setShouldKeepPagesOrderInRandomPlayMode: (shouldKeep: boolean) => void;
 
   init: VoidFunction;
@@ -122,9 +126,23 @@ interface Action {
 
   getAudio: () => HTMLAudioElement;
   getPlayItem: () => PlayData | undefined;
+  /** 为列表项写入封面（本地文件按需读取内嵌封面后回填） */
+  setItemCover: (id: string, cover: string) => void;
 }
 
 const idGenerator = () => `${Date.now()}${uniqueId()}`;
+
+/** 将 id 记为本轮已播放，并剔除已不在列表中的记录 */
+const markRandomPlayed = (playedIds: string[], list: PlayData[], id: string) => {
+  const listIds = new Set(list.map(item => item.id));
+  return [...playedIds.filter(playedId => listIds.has(playedId) && playedId !== id), id];
+};
+
+/** 离开当前项时，随机模式下将其记为本轮已播放（同时作为"上一首"的历史） */
+const getRandomPlayedOnLeave = (state: State) =>
+  state.playMode === PlayMode.Random && state.playId
+    ? markRandomPlayed(state.randomPlayedIds, state.list, state.playId)
+    : state.randomPlayedIds;
 
 const getMVData = async (bvid: string) => {
   const res = await getWebInterfaceView({ bvid });
@@ -273,6 +291,15 @@ export const isSame = (
   return false;
 };
 
+/**
+ * 当前播放项 selector。immer 结构共享下仅当前项本身变化时返回新引用，
+ * 组件用它订阅可避免队列中其他项变化（封面回填、增删）引起的重渲染。
+ */
+export const selectPlayItem = (state: { list: PlayData[]; playId?: string }) =>
+  state.list.find(item => item.id === state.playId);
+
+export const selectListLength = (state: { list: PlayData[] }) => state.list.length;
+
 const shouldReportPlayRecord = (item?: { type: PlayDataType; source?: "local" | "online" }) =>
   item?.type === "mv" && item?.source !== "local";
 
@@ -371,6 +398,7 @@ export const usePlayList = create<State & Action>()(
         rate: 1,
         duration: undefined,
         shouldKeepPagesOrderInRandomPlayMode: true,
+        randomPlayedIds: [],
         list: [],
         init: async () => {
           if (audio) {
@@ -481,7 +509,7 @@ export const usePlayList = create<State & Action>()(
                 updateMediaSession({
                   title: playItem.title,
                   artist: playItem.ownerName,
-                  cover: playItem.pageCover,
+                  cover: playItem.pageCover ?? playItem.cover,
                 });
               }
             }
@@ -512,6 +540,9 @@ export const usePlayList = create<State & Action>()(
           }
           set(state => {
             state.playMode = nextPlayMode;
+            if (nextPlayMode === PlayMode.Random) {
+              state.randomPlayedIds = [];
+            }
           });
         },
         setRate: rate => {
@@ -527,6 +558,14 @@ export const usePlayList = create<State & Action>()(
           if (audio) {
             audio.currentTime = s;
           }
+        },
+        seekBy: delta => {
+          if (!get().list?.length) return;
+          const cur = usePlayProgress.getState().currentTime || 0;
+          const dur = get().duration;
+          let nextTime = Math.max(0, cur + delta);
+          if (typeof dur === "number" && Number.isFinite(dur) && nextTime > dur) nextTime = dur;
+          get().seek(nextTime);
         },
         togglePlay: async () => {
           if (!get().list?.length) {
@@ -571,7 +610,7 @@ export const usePlayList = create<State & Action>()(
           // 列表已存在
           const existItem = list?.find(item => isSame(item, candidate));
           if (existItem) {
-            set({ playId: existItem.id });
+            set({ playId: existItem.id, randomPlayedIds: getRandomPlayedOnLeave(get()) });
             try {
               await ensureAudioSrcValid();
               await playAudioSafely();
@@ -592,6 +631,7 @@ export const usePlayList = create<State & Action>()(
                     source,
                     audioUrl,
                     title: sanitizedTitle,
+                    cover,
                   },
                 ]
               : [
@@ -623,9 +663,11 @@ export const usePlayList = create<State & Action>()(
             return;
           }
 
+          const randomPlayedIds = getRandomPlayedOnLeave(get());
           set(state => {
             state.list = [...state.list, ...playItem];
             state.playId = nextPlayItem.id;
+            state.randomPlayedIds = randomPlayedIds;
           });
         },
         playListItem: async (id: string) => {
@@ -633,8 +675,10 @@ export const usePlayList = create<State & Action>()(
             return;
           }
 
+          const randomPlayedIds = getRandomPlayedOnLeave(get());
           set(state => {
             state.playId = id;
+            state.randomPlayedIds = randomPlayedIds;
             if (state.nextId === id) {
               state.nextId = undefined;
             }
@@ -650,6 +694,7 @@ export const usePlayList = create<State & Action>()(
           set(state => {
             state.list = newList;
             state.playId = newList[0].id;
+            state.randomPlayedIds = [];
           });
         },
         next: async () => {
@@ -663,10 +708,13 @@ export const usePlayList = create<State & Action>()(
             return;
           }
 
+          const playedIds = getRandomPlayedOnLeave(get());
+
           if (nextId) {
             set(state => {
               state.playId = nextId;
               state.nextId = undefined;
+              state.randomPlayedIds = playedIds;
             });
             return;
           }
@@ -707,23 +755,27 @@ export const usePlayList = create<State & Action>()(
                   item => item.bvid === currentPlayItem.bvid && item.pageIndex === currentPlayItem.pageIndex! + 1,
                 );
                 if (nextPage) {
-                  set({ playId: nextPage.id });
+                  set({ playId: nextPage.id, randomPlayedIds: playedIds });
                   break;
                 }
               }
 
-              const shuffledList = shuffle(list?.map(item => item.id));
-              const currentIndexInShuffled = shuffledList.findIndex(shuffled => shuffled === playId);
-              const nextShuffledIndex = (currentIndexInShuffled + 1) % shuffledList.length;
+              // 从本轮未播放的项中随机选一首；全部播完则开始新一轮（排除当前项，避免连续重复）
+              const playedSet = new Set(playedIds);
+              const unplayed = list.filter(item => !playedSet.has(item.id));
+              const isNewRound = unplayed.length === 0;
+              const candidates = isNewRound ? list.filter(item => item.id !== playId) : unplayed;
+              const picked = sample(candidates);
               set(state => {
-                state.playId = shuffledList[nextShuffledIndex];
+                state.playId = picked.id;
+                state.randomPlayedIds = isNewRound ? [playId] : playedIds;
               });
               break;
             }
           }
         },
         prev: async () => {
-          const { playId, list } = get();
+          const { playId, list, playMode, randomPlayedIds } = get();
 
           if (!list?.length) {
             return;
@@ -731,6 +783,20 @@ export const usePlayList = create<State & Action>()(
 
           if (!playId) {
             return;
+          }
+
+          // 随机模式：回到刚才听过的那首，当前项退回本轮未播放
+          if (playMode === PlayMode.Random) {
+            const listIds = new Set(list.map(item => item.id));
+            const history = randomPlayedIds.filter(id => listIds.has(id) && id !== playId);
+            const prevId = history.pop();
+            if (prevId) {
+              set(state => {
+                state.playId = prevId;
+                state.randomPlayedIds = history;
+              });
+              return;
+            }
           }
 
           const currentIndex = list.findIndex(item => item.id === playId);
@@ -953,6 +1019,7 @@ export const usePlayList = create<State & Action>()(
             state.list = [];
             state.playId = undefined;
             state.nextId = undefined;
+            state.randomPlayedIds = [];
           });
           usePlayProgress.getState().setCurrentTime(0);
         },
@@ -961,11 +1028,21 @@ export const usePlayList = create<State & Action>()(
           const playItem = list.find(item => item.id === playId);
           return playItem;
         },
+        setItemCover: (id, cover) => {
+          set(state => {
+            const item = state.list.find(i => i.id === id);
+            if (item && !item.cover) {
+              item.cover = cover;
+            }
+          });
+        },
         getAudio: () => audio,
       };
     }),
     {
       name: "play-list-store",
+      // 队列可能很长，延迟合并写入，避免每次 set 同步序列化整个队列
+      storage: createDeferredLocalStorage(),
       partialize: state => ({
         isMuted: state.isMuted,
         volume: state.volume,
@@ -976,6 +1053,7 @@ export const usePlayList = create<State & Action>()(
         playId: state.playId,
         nextId: state.nextId,
         shouldKeepPagesOrderInRandomPlayMode: state.shouldKeepPagesOrderInRandomPlayMode,
+        randomPlayedIds: state.randomPlayedIds,
       }),
     },
   ),
@@ -1053,6 +1131,8 @@ usePlayList.subscribe(async (state, prevState) => {
       audio.pause();
       audio.currentTime = 0;
     }
+    // 同步清零进度：timeupdate 是异步的，否则 play() 里的 ensureAudioSrcValid 会把上一首的进度写回新歌
+    usePlayProgress.getState().setCurrentTime(0);
     // 切换歌曲
     if (state.playId) {
       const playItem = state.list.find(item => item.id === state.playId);
@@ -1060,6 +1140,12 @@ usePlayList.subscribe(async (state, prevState) => {
         if (shouldReportPlayRecord(playItem)) {
           void beginPlayReport(playItem);
         }
+        // 早返回的本地/缓存链接分支不会再走下面的 updateMediaSession，先按列表项更新系统媒体信息
+        updateMediaSession({
+          title: playItem.title,
+          artist: playItem.ownerName,
+          cover: playItem.pageCover ?? playItem.cover,
+        });
       }
       if (playItem?.source === "local" && playItem?.audioUrl && audio.paused) {
         resetAudioAndPlay(playItem.audioUrl);

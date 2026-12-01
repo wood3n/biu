@@ -2,6 +2,9 @@ import { RiOrderPlayLine, RiRepeat2Line, RiRepeatOneLine, RiShuffleLine } from "
 
 export const PlayRate = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
+/** 快进/后退步长（秒） */
+export const SEEK_STEP = 5;
+
 /**
  * 播放模式
  */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { addToast } from "@heroui/react";
 import { RiThumbUpFill, RiThumbUpLine } from "@remixicon/react";
@@ -7,14 +7,12 @@ import IconButton from "@/components/icon-button";
 import { postWebInterfaceArchiveLike } from "@/service/web-interface-archive-like";
 import { postWebInterfaceArchiveLikeTriple } from "@/service/web-interface-archive-like-triple";
 import { useMusicFavStore } from "@/store/music-fav";
-import { usePlayList } from "@/store/play-list";
+import { selectPlayItem, usePlayList } from "@/store/play-list";
 
 import "./index.css";
 
 const MusicThumb = () => {
-  const list = usePlayList(s => s.list);
-  const playId = usePlayList(s => s.playId);
-  const playItem = useMemo(() => list.find(item => item.id === playId), [list, playId]);
+  const playItem = usePlayList(selectPlayItem);
   const isThumb = useMusicFavStore(s => s.isThumb);
   const setIsThumb = useMusicFavStore(s => s.setIsThumb);
   const setIsFav = useMusicFavStore(s => s.setIsFav);

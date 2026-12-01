@@ -1,49 +1,50 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { addToast, useDisclosure } from "@heroui/react";
-import { RiTBoxLine } from "@remixicon/react";
+import { Button, Tooltip, useDisclosure } from "@heroui/react";
+import { RiFocus3Line, RiTBoxLine } from "@remixicon/react";
 import clsx from "classnames";
-import { debounce } from "es-toolkit";
+import { useShallow } from "zustand/react/shallow";
 
-import type { WebPlayerParams } from "@/service/web-player";
-
+import { createTranslationLookup, findActiveLyricIndex } from "@/common/utils/lyrics";
+import { useCurrentLyrics } from "@/store/current-lyrics";
 import { usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
-import { StoreNameMap } from "@shared/store";
 
 import IconButton from "../icon-button";
 import LyricsSearchModal from "../lyrics-search-modal";
 import FontSizeControl from "./font-size-control";
-import { getLyricsByBili } from "./get-lyrics";
+import { normalizeLyricsOffset } from "./offset";
 import OffsetControl from "./offset-control";
 
-type LyricLine = {
-  time: number; // milliseconds
-  text: string;
-};
-
-type PlayItem = ReturnType<ReturnType<typeof usePlayList.getState>["getPlayItem"]>;
+/** 鼠标离开歌词区后恢复自动跟随的延迟（毫秒） */
+const RESUME_FOLLOW_DELAY = 3000;
 
 const activeTextBase = "text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)]";
-
-const timeTagPattern = /\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]/g;
-
-const DEFAULT_FONT_SIZE = 20;
-const DEFAULT_OFFSET = 0;
 
 const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: boolean; showControls?: boolean }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const lineRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const [centerPadding, setCenterPadding] = useState(0);
-  const playId = usePlayList(s => s.playId);
-  const [lyrics, setLyrics] = useState<LyricLine[]>([]);
-  const [translatedLyrics, setTranslatedLyrics] = useState<LyricLine[]>([]);
-  const [offset, setOffset] = useState<number>(DEFAULT_OFFSET);
-  const [fontSize, setFontSize] = useState<number>(DEFAULT_FONT_SIZE);
-  const [isLoading, setIsLoading] = useState(false);
-  const { currentTime } = usePlayProgress();
-  const currentMs = currentTime * 1000 + offset;
+  // 用户手动滚动歌词时暂停自动跟随，便于挑选要对齐的句子
+  const [isBrowsing, setIsBrowsing] = useState(false);
+  const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { lyrics, translatedLyrics, offset, fontSize, isLoading, setOffset, setFontSize, adopt } = useCurrentLyrics(
+    useShallow(s => ({
+      lyrics: s.lyrics,
+      translatedLyrics: s.translatedLyrics,
+      offset: s.offset,
+      fontSize: s.fontSize,
+      isLoading: s.isLoading,
+      setOffset: s.setOffset,
+      setFontSize: s.setFontSize,
+      adopt: s.adopt,
+    })),
+  );
+  // 只订阅当前行索引：进度每秒更新约 4 次，行索引变化时才需要重渲染整份歌词
+  const activeIndex = usePlayProgress(s => findActiveLyricIndex(lyrics, s.currentTime * 1000 + offset));
+  // 对齐按钮只在暂停时显示：先暂停在某句开唱处，再点该句对齐
+  const isPlaying = usePlayList(s => s.isPlaying);
 
   const {
     isOpen: isSearchOpen,
@@ -52,191 +53,10 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
     onOpenChange: setIsSearchOpen,
   } = useDisclosure();
 
-  const parseLrc = useCallback((raw?: string | null) => {
-    if (!raw) return [] as LyricLine[];
+  // 挂载期间声明使用当前歌词，切歌时由 store 负责加载
+  useEffect(() => useCurrentLyrics.getState().acquire(), []);
 
-    const result: LyricLine[] = [];
-    const lines = raw.split(/\r?\n/);
-
-    lines.forEach(line => {
-      const text = line.replace(timeTagPattern, "").trim();
-      if (!text) return;
-
-      let match: RegExpExecArray | null;
-      while ((match = timeTagPattern.exec(line)) !== null) {
-        const minutes = Number(match[1]);
-        const seconds = Number(match[2]);
-        const millis = match[3] ? Number(match[3].padEnd(3, "0")) : 0;
-
-        if (Number.isNaN(minutes) || Number.isNaN(seconds) || Number.isNaN(millis)) continue;
-
-        const time = Math.max(0, minutes * 60 * 1000 + seconds * 1000 + millis);
-        result.push({ time, text });
-      }
-
-      timeTagPattern.lastIndex = 0;
-    });
-
-    return result.toSorted((a, b) => a.time - b.time);
-  }, []);
-
-  const tryLoadCachedLyrics = useCallback(async () => {
-    const playItem = usePlayList.getState().getPlayItem();
-    if (!playItem?.bvid || !playItem?.cid) return null;
-
-    const store = await window.electron.getStore(StoreNameMap.LyricsCache);
-    if (!store || typeof store !== "object") return null;
-
-    return store[`${playItem.bvid}-${playItem.cid}`] ?? null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playId]);
-
-  useEffect(() => {
-    let canceled = false;
-    setOffset(DEFAULT_OFFSET);
-    setFontSize(DEFAULT_FONT_SIZE);
-
-    const playItem = usePlayList.getState().getPlayItem();
-    const fetchLyrics = async () => {
-      if (!playItem?.cid) {
-        setLyrics([]);
-        setTranslatedLyrics([]);
-        setIsLoading(false);
-        return;
-      }
-
-      const cidAsNumber = Number(playItem.cid);
-      if (Number.isNaN(cidAsNumber)) {
-        setLyrics([]);
-        setTranslatedLyrics([]);
-        return;
-      }
-
-      setIsLoading(true);
-
-      try {
-        const cached = await tryLoadCachedLyrics();
-        if (canceled) return;
-
-        if (cached) {
-          setOffset(typeof cached.offset === "number" ? cached.offset : DEFAULT_OFFSET);
-          setFontSize(typeof cached.fontSize === "number" ? cached.fontSize : DEFAULT_FONT_SIZE);
-          const hasLyrics = Boolean(cached.lyrics);
-          const hasTranslated = Boolean(cached.tLyrics);
-          if (hasLyrics || hasTranslated) {
-            setLyrics(parseLrc(cached.lyrics));
-            setTranslatedLyrics(parseLrc(cached.tLyrics));
-            return;
-          }
-        }
-
-        const params: WebPlayerParams = { cid: cidAsNumber };
-
-        if (playItem.bvid) params.bvid = playItem.bvid;
-
-        const aidAsNumber = playItem.aid ? Number(playItem.aid) : undefined;
-        if (aidAsNumber && !Number.isNaN(aidAsNumber)) {
-          params.aid = aidAsNumber;
-        }
-
-        const body = await getLyricsByBili(params);
-
-        if (canceled) return;
-
-        if (!body?.length) {
-          setLyrics([]);
-          setTranslatedLyrics([]);
-          return;
-        }
-
-        setLyrics(body);
-        setTranslatedLyrics([]);
-      } catch {
-        if (canceled) return;
-        setLyrics([]);
-        setTranslatedLyrics([]);
-      } finally {
-        if (!canceled) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    void fetchLyrics();
-
-    return () => {
-      canceled = true;
-    };
-  }, [parseLrc, playId, tryLoadCachedLyrics]);
-
-  const translationMap = useMemo(() => {
-    if (!translatedLyrics?.length) return new Map<number, string>();
-    const map = new Map<number, string>();
-    translatedLyrics.forEach(item => {
-      map.set(item.time, item.text);
-    });
-    return map;
-  }, [translatedLyrics]);
-
-  const activeIndex = useMemo(() => {
-    if (!lyrics.length) return -1;
-    for (let i = lyrics.length - 1; i >= 0; i -= 1) {
-      if (currentMs >= lyrics[i].time) return i;
-    }
-    return 0;
-  }, [currentMs, lyrics]);
-
-  const persistLyricsCache = useMemo(
-    () =>
-      debounce(async (playItem: PlayItem, nextOffset?: number, nextFontSize?: number) => {
-        try {
-          if (!playItem?.bvid || !playItem?.cid) return;
-          const store = await window.electron.getStore(StoreNameMap.LyricsCache);
-          const key = `${playItem.bvid}-${playItem.cid}`;
-          const prev = store?.[key] || {};
-
-          await window.electron.setStore(StoreNameMap.LyricsCache, {
-            ...(store || {}),
-            [key]: {
-              ...prev,
-              offset: nextOffset ?? 0,
-              fontSize: nextFontSize ?? 0,
-            },
-          });
-        } catch {
-          addToast({ color: "danger", title: "保存失败" });
-        }
-      }, 500),
-    [],
-  );
-
-  const handleOffsetChange = useCallback(
-    (next: number) => {
-      setOffset(next);
-
-      const playItem = usePlayList.getState().getPlayItem();
-      const cid = playItem?.cid ? Number(playItem.cid) : undefined;
-      if (!playItem?.bvid || cid === undefined || Number.isNaN(cid)) return;
-
-      persistLyricsCache(playItem, next, fontSize);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fontSize, persistLyricsCache, playId],
-  );
-
-  const handleFontSizeChange = useCallback(
-    (next: number) => {
-      setFontSize(next);
-
-      const playItem = usePlayList.getState().getPlayItem();
-      const cid = playItem?.cid ? Number(playItem.cid) : undefined;
-      if (!playItem?.bvid || cid === undefined || Number.isNaN(cid)) return;
-
-      persistLyricsCache(playItem, offset, next);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [offset, persistLyricsCache, playId],
-  );
+  const findTranslation = useMemo(() => createTranslationLookup(translatedLyrics), [translatedLyrics]);
 
   const updateCenterPadding = useCallback(() => {
     if (activeIndex < 0) {
@@ -269,20 +89,10 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
   const handleLyricsAdopted = useCallback(
     (nextLyrics?: string, nextTLyrics?: string) => {
       onCloseSearch();
-      if (nextLyrics) {
-        setLyrics(parseLrc(nextLyrics));
-        setTranslatedLyrics(nextTLyrics ? parseLrc(nextTLyrics) : []);
-      }
+      adopt(nextLyrics, nextTLyrics);
     },
-    [onCloseSearch, parseLrc],
+    [adopt, onCloseSearch],
   );
-
-  useEffect(() => {
-    return () => {
-      const cancelable = persistLyricsCache as { cancel?: () => void };
-      cancelable.cancel?.();
-    };
-  }, [persistLyricsCache]);
 
   useEffect(() => {
     updateCenterPadding();
@@ -303,21 +113,63 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
     return () => window.removeEventListener("resize", handleResize);
   }, [updateCenterPadding]);
 
+  const clearResumeTimer = useCallback(() => {
+    if (resumeTimerRef.current !== null) {
+      clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+  }, []);
+
+  const stopFollowing = useCallback(() => {
+    clearResumeTimer();
+    setIsBrowsing(true);
+  }, [clearResumeTimer]);
+
+  const resumeFollowing = useCallback(() => {
+    clearResumeTimer();
+    setIsBrowsing(false);
+  }, [clearResumeTimer]);
+
+  const scheduleResume = useCallback(() => {
+    clearResumeTimer();
+    resumeTimerRef.current = setTimeout(() => {
+      resumeTimerRef.current = null;
+      setIsBrowsing(false);
+    }, RESUME_FOLLOW_DELAY);
+  }, [clearResumeTimer]);
+
+  useEffect(() => clearResumeTimer, [clearResumeTimer]);
+
+  // 切歌或换歌词后恢复自动跟随
+  useEffect(() => {
+    resumeFollowing();
+  }, [lyrics, resumeFollowing]);
+
+  // 在该句开唱时点击：调整偏移使该句恰好成为当前句
+  const alignToLine = useCallback(
+    (line: LyricLine) => {
+      const currentMs = usePlayProgress.getState().currentTime * 1000;
+      setOffset(normalizeLyricsOffset(line.time - currentMs));
+      resumeFollowing();
+    },
+    [setOffset, resumeFollowing],
+  );
+
   useEffect(() => {
     const wrapper = containerRef.current;
 
-    if (activeIndex < 0) return;
+    if (activeIndex < 0 || isBrowsing) return;
 
     const el = lineRefs.current[activeIndex];
     if (el && wrapper) {
       const top = el.offsetTop - wrapper.clientHeight / 2 + el.clientHeight / 2;
       wrapper.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
     }
-  }, [activeIndex, centerPadding]);
+  }, [activeIndex, centerPadding, isBrowsing]);
 
   const renderLine = (line: LyricLine, index: number) => {
     const isActive = index === activeIndex;
-    const translation = translationMap.get(line.time);
+    const translation = findTranslation(line.time);
     const activeWeight = isActive ? "font-extrabold" : "font-normal";
     const activeShadow = isActive ? activeTextBase : "";
 
@@ -328,9 +180,10 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
           lineRefs.current[index] = node;
         }}
         className={clsx(
-          "w-full transform-none py-2 transition-all duration-300 ease-out",
-          centered ? "text-center" : "text-left",
-          isActive ? "opacity-100" : "opacity-60",
+          "group/line relative w-full transform-none py-2 transition-all duration-300 ease-out",
+          // 右侧留出对齐按钮的位置；居中时两侧对称留白
+          centered ? "px-14 text-center" : "pr-14 text-left",
+          isActive ? "opacity-100" : "opacity-60 hover:opacity-90",
         )}
         style={{ fontSize: isActive ? fontSize * 1.5 : fontSize, transform: "none" }}
       >
@@ -343,6 +196,20 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
         {translation ? (
           <div className="mt-1 text-sm break-words whitespace-pre-wrap text-white/80">{translation}</div>
         ) : null}
+        {!isPlaying && (
+          <Tooltip closeDelay={0} placement="left" content="暂停在这句开唱处时点击，把歌词对齐到当前进度">
+            <Button
+              size="sm"
+              radius="full"
+              aria-label="对齐到此句"
+              onPress={() => alignToLine(line)}
+              startContent={<RiFocus3Line size={14} />}
+              className="bg-foreground/20 text-foreground hover:bg-foreground/30 absolute top-1/2 right-0 h-7 min-w-0 -translate-y-1/2 gap-1 px-2 text-xs opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100"
+            >
+              对齐
+            </Button>
+          </Tooltip>
+        )}
       </div>
     );
   };
@@ -352,6 +219,12 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
       <div className="group/lyrics relative flex h-full w-full items-center justify-center overflow-hidden">
         <div
           ref={containerRef}
+          onWheel={stopFollowing}
+          onTouchStart={stopFollowing}
+          onMouseEnter={clearResumeTimer}
+          onMouseLeave={() => {
+            if (isBrowsing) scheduleResume();
+          }}
           className="no-scrollbar relative h-full w-full max-w-4xl overflow-y-auto"
           style={{
             WebkitMaskImage:
@@ -380,14 +253,17 @@ const Lyrics = ({ color, centered, showControls }: { color?: string; centered?: 
         {showControls && (
           <div className="text-foreground/80 pointer-events-none absolute right-6 bottom-6 flex flex-col items-center space-y-3 text-sm transition-opacity duration-200">
             <div className="pointer-events-auto">
-              <FontSizeControl value={fontSize} onChange={handleFontSizeChange} onOpenChange={() => {}} />
+              <FontSizeControl value={fontSize} onChange={setFontSize} onOpenChange={() => {}} />
             </div>
             <div className="pointer-events-auto">
-              <OffsetControl value={offset} onChange={handleOffsetChange} onOpenChange={() => {}} />
+              <OffsetControl value={offset} onChange={setOffset} onOpenChange={() => {}} />
             </div>
             <div className="pointer-events-auto">
               <IconButton
                 type="button"
+                aria-label="搜索歌词"
+                tooltip="搜索歌词"
+                tooltipProps={{ placement: "left" }}
                 onPress={onOpenSearch}
                 className="bg-foreground/20 text-foreground hover:bg-foreground/30 min-w-0 rounded-full text-xs font-semibold"
               >

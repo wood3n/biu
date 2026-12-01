@@ -1,22 +1,34 @@
 import React from "react";
 
-import { RiPauseCircleFill, RiPlayCircleFill, RiSkipBackFill, RiSkipForwardFill } from "@remixicon/react";
+import {
+  RiForward5Fill,
+  RiPauseCircleFill,
+  RiPlayCircleFill,
+  RiReplay5Fill,
+  RiSkipBackFill,
+  RiSkipForwardFill,
+} from "@remixicon/react";
 
+import { SEEK_STEP } from "@/common/constants/audio";
 import IconButton from "@/components/icon-button";
-import { usePlayList } from "@/store/play-list";
+import { selectListLength, usePlayList } from "@/store/play-list";
 
 const MusicPlayControl = () => {
   const prev = usePlayList(state => state.prev);
   const next = usePlayList(state => state.next);
-  const list = usePlayList(state => state.list);
+  const listLength = usePlayList(selectListLength);
   const togglePlay = usePlayList(state => state.togglePlay);
   const isPlaying = usePlayList(state => state.isPlaying);
+  const seekBy = usePlayList(state => state.seekBy);
 
-  const isEmptyPlayList = list.length === 0;
-  const isSingle = list.length === 1;
+  const isEmptyPlayList = listLength === 0;
+  const isSingle = listLength === 1;
 
   return (
-    <div className="flex items-center justify-center space-x-6">
+    <div className="flex items-center justify-center space-x-5">
+      <IconButton radius="md" tooltip="后退 5 秒" onPress={() => seekBy(-SEEK_STEP)} isDisabled={isEmptyPlayList}>
+        <RiReplay5Fill size={20} />
+      </IconButton>
       <IconButton radius="md" onPress={prev} isDisabled={isEmptyPlayList || isSingle}>
         <RiSkipBackFill size={22} />
       </IconButton>
@@ -25,6 +37,9 @@ const MusicPlayControl = () => {
       </IconButton>
       <IconButton radius="md" onPress={next} isDisabled={isEmptyPlayList || isSingle}>
         <RiSkipForwardFill size={22} />
+      </IconButton>
+      <IconButton radius="md" tooltip="快进 5 秒" onPress={() => seekBy(SEEK_STEP)} isDisabled={isEmptyPlayList}>
+        <RiForward5Fill size={20} />
       </IconButton>
     </div>
   );

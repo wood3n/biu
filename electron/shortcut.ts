@@ -19,8 +19,10 @@ export function registerAllShortcuts(getMainWindow: () => BrowserWindow | null) 
     return;
   }
 
+  let conflictChanged = false;
   shortcuts.forEach(item => {
     const { id, shortcut: key } = item;
+    const prevConflict = item.isConflict;
     if (key && key.trim() !== "") {
       try {
         const success = globalShortcut.register(key, () => {
@@ -35,16 +37,20 @@ export function registerAllShortcuts(getMainWindow: () => BrowserWindow | null) 
         log.error(`[Shortcut] Error registering ${key}:`, error);
         item.isConflict = true;
       }
+      if (item.isConflict !== prevConflict) conflictChanged = true;
     }
   });
 
-  shortcutKeyStore.set("globalShortcuts", shortcuts);
+  // 冲突状态无变化时不写盘
+  if (conflictChanged) {
+    shortcutKeyStore.set("globalShortcuts", shortcuts);
+  }
 }
 
 export function unregisterAllShortcuts() {
   globalShortcut.unregisterAll();
   const shortcuts = shortcutKeyStore.get("globalShortcuts");
-  if (shortcuts) {
+  if (shortcuts?.some(item => item.isConflict)) {
     shortcutKeyStore.set(
       "globalShortcuts",
       shortcuts.map(item => ({ ...item, isConflict: false })),

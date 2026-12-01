@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { RiStarFill, RiStarLine } from "@remixicon/react";
@@ -6,14 +6,12 @@ import { RiStarFill, RiStarLine } from "@remixicon/react";
 import IconButton from "@/components/icon-button";
 import { useModalStore } from "@/store/modal";
 import { useMusicFavStore } from "@/store/music-fav";
-import { usePlayList } from "@/store/play-list";
+import { selectPlayItem, usePlayList } from "@/store/play-list";
 
 const MusicFavButton = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const list = usePlayList(s => s.list);
-  const playId = usePlayList(s => s.playId);
-  const playItem = useMemo(() => list.find(item => item.id === playId), [list, playId]);
+  const playItem = usePlayList(selectPlayItem);
   const onOpenFavSelectModal = useModalStore(s => s.onOpenFavSelectModal);
   const isFav = useMusicFavStore(s => s.isFav);
   const refreshIsFav = useMusicFavStore(s => s.refreshIsFav);
