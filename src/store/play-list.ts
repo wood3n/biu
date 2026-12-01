@@ -1,7 +1,6 @@
 import { addToast } from "@heroui/react";
 import log from "electron-log/renderer";
-import { shuffle } from "es-toolkit/array";
-import { remove } from "es-toolkit/array";
+import { remove, sample } from "es-toolkit/array";
 import { uniqueId } from "es-toolkit/compat";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -85,6 +84,8 @@ interface State {
   nextId?: string;
   /** 是否在随机播放模式下保持视频分集顺序 */
   shouldKeepPagesOrderInRandomPlayMode: boolean;
+  /** 随机播放模式下本轮已播放的 id，全部播完后开始新一轮 */
+  randomPlayedIds: string[];
 }
 
 export interface PlayItem {
@@ -130,6 +131,18 @@ interface Action {
 }
 
 const idGenerator = () => `${Date.now()}${uniqueId()}`;
+
+/** 将 id 记为本轮已播放，并剔除已不在列表中的记录 */
+const markRandomPlayed = (playedIds: string[], list: PlayData[], id: string) => {
+  const listIds = new Set(list.map(item => item.id));
+  return [...playedIds.filter(playedId => listIds.has(playedId) && playedId !== id), id];
+};
+
+/** 离开当前项时，随机模式下将其记为本轮已播放（同时作为"上一首"的历史） */
+const getRandomPlayedOnLeave = (state: State) =>
+  state.playMode === PlayMode.Random && state.playId
+    ? markRandomPlayed(state.randomPlayedIds, state.list, state.playId)
+    : state.randomPlayedIds;
 
 const getMVData = async (bvid: string) => {
   const res = await getWebInterfaceView({ bvid });
@@ -385,6 +398,7 @@ export const usePlayList = create<State & Action>()(
         rate: 1,
         duration: undefined,
         shouldKeepPagesOrderInRandomPlayMode: true,
+        randomPlayedIds: [],
         list: [],
         init: async () => {
           if (audio) {
@@ -526,6 +540,9 @@ export const usePlayList = create<State & Action>()(
           }
           set(state => {
             state.playMode = nextPlayMode;
+            if (nextPlayMode === PlayMode.Random) {
+              state.randomPlayedIds = [];
+            }
           });
         },
         setRate: rate => {
@@ -593,7 +610,7 @@ export const usePlayList = create<State & Action>()(
           // 列表已存在
           const existItem = list?.find(item => isSame(item, candidate));
           if (existItem) {
-            set({ playId: existItem.id });
+            set({ playId: existItem.id, randomPlayedIds: getRandomPlayedOnLeave(get()) });
             try {
               await ensureAudioSrcValid();
               await playAudioSafely();
@@ -646,9 +663,11 @@ export const usePlayList = create<State & Action>()(
             return;
           }
 
+          const randomPlayedIds = getRandomPlayedOnLeave(get());
           set(state => {
             state.list = [...state.list, ...playItem];
             state.playId = nextPlayItem.id;
+            state.randomPlayedIds = randomPlayedIds;
           });
         },
         playListItem: async (id: string) => {
@@ -656,8 +675,10 @@ export const usePlayList = create<State & Action>()(
             return;
           }
 
+          const randomPlayedIds = getRandomPlayedOnLeave(get());
           set(state => {
             state.playId = id;
+            state.randomPlayedIds = randomPlayedIds;
             if (state.nextId === id) {
               state.nextId = undefined;
             }
@@ -673,6 +694,7 @@ export const usePlayList = create<State & Action>()(
           set(state => {
             state.list = newList;
             state.playId = newList[0].id;
+            state.randomPlayedIds = [];
           });
         },
         next: async () => {
@@ -686,10 +708,13 @@ export const usePlayList = create<State & Action>()(
             return;
           }
 
+          const playedIds = getRandomPlayedOnLeave(get());
+
           if (nextId) {
             set(state => {
               state.playId = nextId;
               state.nextId = undefined;
+              state.randomPlayedIds = playedIds;
             });
             return;
           }
@@ -730,23 +755,27 @@ export const usePlayList = create<State & Action>()(
                   item => item.bvid === currentPlayItem.bvid && item.pageIndex === currentPlayItem.pageIndex! + 1,
                 );
                 if (nextPage) {
-                  set({ playId: nextPage.id });
+                  set({ playId: nextPage.id, randomPlayedIds: playedIds });
                   break;
                 }
               }
 
-              const shuffledList = shuffle(list?.map(item => item.id));
-              const currentIndexInShuffled = shuffledList.findIndex(shuffled => shuffled === playId);
-              const nextShuffledIndex = (currentIndexInShuffled + 1) % shuffledList.length;
+              // 从本轮未播放的项中随机选一首；全部播完则开始新一轮（排除当前项，避免连续重复）
+              const playedSet = new Set(playedIds);
+              const unplayed = list.filter(item => !playedSet.has(item.id));
+              const isNewRound = unplayed.length === 0;
+              const candidates = isNewRound ? list.filter(item => item.id !== playId) : unplayed;
+              const picked = sample(candidates);
               set(state => {
-                state.playId = shuffledList[nextShuffledIndex];
+                state.playId = picked.id;
+                state.randomPlayedIds = isNewRound ? [playId] : playedIds;
               });
               break;
             }
           }
         },
         prev: async () => {
-          const { playId, list } = get();
+          const { playId, list, playMode, randomPlayedIds } = get();
 
           if (!list?.length) {
             return;
@@ -754,6 +783,20 @@ export const usePlayList = create<State & Action>()(
 
           if (!playId) {
             return;
+          }
+
+          // 随机模式：回到刚才听过的那首，当前项退回本轮未播放
+          if (playMode === PlayMode.Random) {
+            const listIds = new Set(list.map(item => item.id));
+            const history = randomPlayedIds.filter(id => listIds.has(id) && id !== playId);
+            const prevId = history.pop();
+            if (prevId) {
+              set(state => {
+                state.playId = prevId;
+                state.randomPlayedIds = history;
+              });
+              return;
+            }
           }
 
           const currentIndex = list.findIndex(item => item.id === playId);
@@ -976,6 +1019,7 @@ export const usePlayList = create<State & Action>()(
             state.list = [];
             state.playId = undefined;
             state.nextId = undefined;
+            state.randomPlayedIds = [];
           });
           usePlayProgress.getState().setCurrentTime(0);
         },
@@ -1009,6 +1053,7 @@ export const usePlayList = create<State & Action>()(
         playId: state.playId,
         nextId: state.nextId,
         shouldKeepPagesOrderInRandomPlayMode: state.shouldKeepPagesOrderInRandomPlayMode,
+        randomPlayedIds: state.randomPlayedIds,
       }),
     },
   ),
