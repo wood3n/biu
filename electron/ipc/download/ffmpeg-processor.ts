@@ -1,4 +1,3 @@
-import ffmpeg from "fluent-ffmpeg";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -37,7 +36,8 @@ export const convert = async ({
   onProgress,
   signal,
 }: ConvertOptions): Promise<string> => {
-  fixFfmpegPath();
+  const { default: ffmpeg } = await import("fluent-ffmpeg");
+  fixFfmpegPath(ffmpeg);
   const finalOutputPath = getAvailableOutputPath(outputPath);
   return new Promise((resolve, reject) => {
     const command = ffmpeg();
@@ -45,11 +45,6 @@ export const convert = async ({
     if (signal?.aborted) {
       return reject(new Error("Aborted"));
     }
-
-    signal?.addEventListener("abort", () => {
-      command.kill("SIGKILL");
-      reject(new Error("Aborted"));
-    });
 
     if (outputFileType === "video") {
       if (!videoTempPath) {
@@ -75,6 +70,14 @@ export const convert = async ({
       command.outputOptions(["-c:a copy"]);
     }
 
+    const onAbort = () => {
+      command.kill("SIGKILL");
+      reject(new Error("Aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    // 进程结束后移除监听，避免同一 signal 上累积已失效的闭包
+    const cleanup = () => signal?.removeEventListener("abort", onAbort);
+
     command.on("progress", progress => {
       if (onProgress && progress.percent) {
         onProgress(Math.round(progress.percent));
@@ -82,10 +85,12 @@ export const convert = async ({
     });
 
     command.on("error", err => {
+      cleanup();
       reject(err);
     });
 
     command.on("end", () => {
+      cleanup();
       resolve(finalOutputPath);
     });
 

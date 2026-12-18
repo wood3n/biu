@@ -8,7 +8,7 @@ import { formatDuration } from "@/common/utils/time";
 import ContextMenu, { type ContextMenuItem } from "@/components/context-menu";
 import Image from "@/components/image";
 import OperationMenu from "@/components/music-list-item/operation";
-import { isSame, usePlayList } from "@/store/play-list";
+import { isSame, selectPlayItem, usePlayList } from "@/store/play-list";
 
 interface Props {
   index: number;
@@ -44,10 +44,7 @@ const HistoryListItem = ({
   isCompact,
 }: Props) => {
   const navigate = useNavigate();
-  const playId = usePlayList(state => state.playId);
-  const list = usePlayList(state => state.list);
-  const playItem = list.find(item => item.id === playId);
-  const isPlay = isSame(playItem, { type, bvid });
+  const isPlay = usePlayList(state => isSame(selectPlayItem(state), { type, bvid }));
 
   const gridCols = isCompact ? "grid-cols-[40px_1fr_150px_150px_150px_40px]" : "grid-cols-[40px_1fr_150px_150px_40px]";
 
@@ -86,7 +83,7 @@ const HistoryListItem = ({
                   width="100%"
                   height="100%"
                   className="m-0"
-                  params="760w_428h_1c.avif"
+                  params="144w_144h_1c.avif"
                 />
               </div>
             )}

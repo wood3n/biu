@@ -29,15 +29,34 @@ async function getWbiKeys() {
     };
   }
 
+  // 未登录时缓存 nav 返回的 key，避免每个签名请求都额外请求一次 nav
+  if (guestKeysCache && Date.now() < guestKeysCache.expireAt) {
+    return guestKeysCache.keys;
+  }
+  guestKeysPromise ??= fetchGuestWbiKeys().finally(() => {
+    guestKeysPromise = null;
+  });
+  return guestKeysPromise;
+}
+
+const GUEST_KEYS_TTL = 60 * 60 * 1000;
+let guestKeysCache: { keys: { img_key?: string; sub_key?: string }; expireAt: number } | null = null;
+let guestKeysPromise: Promise<{ img_key?: string; sub_key?: string }> | null = null;
+
+async function fetchGuestWbiKeys() {
   const getUserSignRes = await getUserInfo();
 
   if (getUserSignRes?.data?.wbi_img) {
     const { img_url, sub_url } = getUserSignRes?.data?.wbi_img || {};
 
-    return {
+    const keys = {
       img_key: img_url?.slice(img_url.lastIndexOf("/") + 1, img_url.lastIndexOf(".")),
       sub_key: sub_url?.slice(sub_url.lastIndexOf("/") + 1, sub_url.lastIndexOf(".")),
     };
+    if (keys.img_key && keys.sub_key) {
+      guestKeysCache = { keys, expireAt: Date.now() + GUEST_KEYS_TTL };
+    }
+    return keys;
   }
 
   return {

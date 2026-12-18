@@ -70,11 +70,16 @@ const AudioWaveform = ({ width = 56, height = 56, barCount = 40, barColor = "cur
       }
     };
 
+    // 复用频谱缓冲区，避免每帧分配新数组
+    let dataArray: Uint8Array<ArrayBuffer> | null = null;
+
     const draw = () => {
       if (!analyser || !ctx) return;
 
       const bufferLength = analyser.frequencyBinCount;
-      const dataArray = new Uint8Array(bufferLength);
+      if (dataArray?.length !== bufferLength) {
+        dataArray = new Uint8Array(bufferLength);
+      }
       analyser.getByteFrequencyData(dataArray);
 
       ctx.clearRect(0, 0, width, height);

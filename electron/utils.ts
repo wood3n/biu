@@ -1,13 +1,14 @@
+import type Ffmpeg from "fluent-ffmpeg";
+
 import { app } from "electron";
 import isDev from "electron-is-dev";
 import log from "electron-log";
-import ffmpeg from "fluent-ffmpeg";
 import fs from "node:fs";
 import path from "node:path";
 
 import { ELECTRON_ICON_BASE_PATH } from "@shared/path";
 
-import { appSettingsStore } from "./store";
+import { getAppSettingsSnapshot } from "./store";
 
 export const IconBase = isDev ? process.cwd() : process.resourcesPath;
 
@@ -24,9 +25,10 @@ export const getWindowIcon = () =>
         process.platform === "win32" ? (isDev ? "dev.ico" : "logo.ico") : "logo.png",
       );
 
-export const fixFfmpegPath = () => {
+/** fluent-ffmpeg 由调用方按需加载后传入，避免主进程启动时加载 */
+export const fixFfmpegPath = (ffmpeg: typeof Ffmpeg) => {
   try {
-    const settings = appSettingsStore.get("appSettings");
+    const settings = getAppSettingsSnapshot().appSettings;
     if (settings?.ffmpegPath && fs.existsSync(settings.ffmpegPath)) {
       log.info(`Found user configured ffmpeg at ${settings.ffmpegPath}`);
       ffmpeg.setFfmpegPath(settings.ffmpegPath);

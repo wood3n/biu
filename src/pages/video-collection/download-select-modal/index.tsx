@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 
 import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Checkbox, addToast } from "@heroui/react";
@@ -31,6 +31,8 @@ const DownloadSelectModal = ({ type, outputFileType, mediaCount, isOpen, onOpenC
   const { id } = useParams();
   const [list, setList] = useState<MediaData[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // 收藏夹可能上千项，逐行 includes 会退化为 O(n²)
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const getMedias = async () => {
     if (type === CollectionType.Favorite) {
@@ -107,7 +109,7 @@ const DownloadSelectModal = ({ type, outputFileType, mediaCount, isOpen, onOpenC
         <ModalBody className="px-0">
           <ScrollContainer className="px-4">
             {list.map(item => {
-              const isSelected = selectedIds.includes(item.id);
+              const isSelected = selectedIdSet.has(item.id);
 
               return (
                 <div
@@ -133,7 +135,7 @@ const DownloadSelectModal = ({ type, outputFileType, mediaCount, isOpen, onOpenC
                       src={item.cover}
                       alt={item.title}
                       className="h-12 w-12 flex-none"
-                      params="672w_378h_1c.avif"
+                      params="144w_144h_1c.avif"
                     />
                     <span className="ml-2 min-w-0 flex-1 truncate">{item.title}</span>
                   </div>

@@ -46,6 +46,20 @@ export function registerDialogHandlers() {
     return dir;
   });
 
+  ipcMain.handle(
+    channel.dialog.selectDirectories,
+    async (_event: IpcMainInvokeEvent, options?: { title?: string; defaultPath?: string }) => {
+      const defaultPath = options?.defaultPath && fs.existsSync(options.defaultPath) ? options.defaultPath : undefined;
+      const result = await dialog.showOpenDialog({
+        properties: ["openDirectory", "multiSelections", "createDirectory"],
+        title: options?.title?.trim() || "选择目录（可多选）",
+        defaultPath,
+      });
+      if (result.canceled) return [];
+      return result.filePaths ?? [];
+    },
+  );
+
   ipcMain.handle(channel.dialog.selectFile, async () => {
     const result = await dialog.showOpenDialog({
       properties: ["openFile"],

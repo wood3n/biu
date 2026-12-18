@@ -86,7 +86,7 @@ const UserCard = ({ u, refresh, onSetGroup }: Props) => {
         </div>
       </CardBody>
 
-      <div className="bg-background/70 absolute bottom-4 left-1/2 flex w-max -translate-x-1/2 translate-y-20 items-center justify-center rounded-full border border-white/10 px-1 py-1 shadow-lg backdrop-blur-xl backdrop-saturate-150 transition-all duration-300 ease-in-out group-hover:translate-y-0">
+      <div className="bg-background/70 absolute bottom-4 left-1/2 flex w-max -translate-x-1/2 translate-y-20 items-center justify-center rounded-full border border-white/10 px-1 py-1 shadow-lg transition-all duration-300 ease-in-out group-hover:translate-y-0 group-hover:backdrop-blur-xl group-hover:backdrop-saturate-150">
         <Button
           size="sm"
           variant="light"

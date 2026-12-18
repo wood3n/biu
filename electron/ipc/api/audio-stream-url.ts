@@ -4,12 +4,13 @@ import type { AudioStreamUrlResponse } from "./types";
 
 import { getCookieString } from "../../network/cookie";
 import { UserAgent } from "../../network/user-agent";
-import { userStore } from "../../store";
+import { getUserInfoSnapshot } from "../../store";
 
 export const getAudioWebStreamUrl = async (songid: string | number) => {
   const cookie = await getCookieString();
-  const mid = userStore.get("mid") || "";
-  const vipStatus = userStore.get("vipStatus") || 2;
+  const { mid: storedMid, vipStatus: storedVipStatus } = getUserInfoSnapshot();
+  const mid = storedMid || "";
+  const vipStatus = storedVipStatus || 2;
 
   const response = await got.get("https://api.bilibili.com/audio/music-service-c/url", {
     searchParams: {

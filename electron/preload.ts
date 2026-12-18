@@ -10,7 +10,10 @@ const api: ElectronAPI = {
   getStore: name => ipcRenderer.invoke(channel.store.get, name),
   setStore: (name, value: any) => ipcRenderer.invoke(channel.store.set, name, value),
   clearStore: name => ipcRenderer.invoke(channel.store.clear, name),
+  getLyricsCacheItem: key => ipcRenderer.invoke(channel.store.getLyricsCacheItem, key),
+  setLyricsCacheItem: (key, patch) => ipcRenderer.invoke(channel.store.setLyricsCacheItem, key, patch),
   selectDirectory: (title?: string) => ipcRenderer.invoke(channel.dialog.selectDirectory, title),
+  selectDirectories: options => ipcRenderer.invoke(channel.dialog.selectDirectories, options),
   selectFile: () => ipcRenderer.invoke(channel.dialog.selectFile),
   openDirectory: path => ipcRenderer.invoke(channel.dialog.openDirectory, path),
   showFileInFolder: filePath => ipcRenderer.invoke(channel.dialog.showFileInFolder, filePath),
@@ -21,9 +24,13 @@ const api: ElectronAPI = {
   searchNeteaseSongs: params => ipcRenderer.invoke(channel.lyrics.searchNeteaseSongs, params),
   getNeteaseLyrics: params => ipcRenderer.invoke(channel.lyrics.getNeteaseLyrics, params),
   searchLrclibLyrics: params => ipcRenderer.invoke(channel.lyrics.searchLrclib, params),
+  getLrclibLyricsExact: params => ipcRenderer.invoke(channel.lyrics.getLrclibExact, params),
+  readLocalLyrics: filePath => ipcRenderer.invoke(channel.lyrics.readLocal, filePath),
+  writeLocalLyrics: (filePath, lyrics) => ipcRenderer.invoke(channel.lyrics.writeLocal, { filePath, lyrics }),
   setProxySettings: proxySettings => ipcRenderer.invoke(channel.app.setProxySettings, proxySettings),
   scanLocalMusic: dirs => ipcRenderer.invoke(channel.localMusic.scan, dirs),
   deleteLocalMusicFile: filePath => ipcRenderer.invoke(channel.localMusic.deleteFile, filePath),
+  readLocalCover: filePath => ipcRenderer.invoke(channel.localMusic.readCover, filePath),
   // 监听来自主进程的导航事件，并将路径回调给渲染端
   navigate: cb => {
     const navigateHandler = (_: Electron.IpcRendererEvent, path: string) => {
@@ -177,6 +184,24 @@ const api: ElectronAPI = {
   quitAndInstall: () => ipcRenderer.invoke(channel.app.quitAndInstall),
   // 切换 mini/主窗口
   toggleMiniPlayer: () => ipcRenderer.invoke(channel.window.toggleMini),
+  // 桌面歌词
+  getDesktopLyricsState: () => ipcRenderer.invoke(channel.desktopLyrics.getState),
+  toggleDesktopLyrics: () => ipcRenderer.invoke(channel.desktopLyrics.toggle),
+  updateDesktopLyricsConfig: patch => ipcRenderer.invoke(channel.desktopLyrics.updateConfig, patch),
+  setDesktopLyricsIgnoreMouse: ignore => ipcRenderer.send(channel.desktopLyrics.setIgnoreMouse, ignore),
+  setDesktopLyricsBounds: bounds => ipcRenderer.send(channel.desktopLyrics.setBounds, bounds),
+  openDesktopLyricsSettings: () => ipcRenderer.send(channel.desktopLyrics.openSettings),
+  openFullScreenPlayerFromDesktopLyrics: () => ipcRenderer.send(channel.desktopLyrics.openPlayer),
+  onOpenFullScreenPlayer: cb => {
+    const handler = () => cb();
+    ipcRenderer.on(channel.desktopLyrics.openPlayer, handler);
+    return () => ipcRenderer.removeListener(channel.desktopLyrics.openPlayer, handler);
+  },
+  onDesktopLyricsStateChange: cb => {
+    const handler = (_: Electron.IpcRendererEvent, state: DesktopLyricsState) => cb(state);
+    ipcRenderer.on(channel.desktopLyrics.stateChanged, handler);
+    return () => ipcRenderer.removeListener(channel.desktopLyrics.stateChanged, handler);
+  },
   // 最小化窗口
   minimizeWindow: () => ipcRenderer.send(channel.window.minimize),
   // 最大化/还原窗口
@@ -225,6 +250,8 @@ const api: ElectronAPI = {
   resumeMediaDownloadTask: id => ipcRenderer.invoke(channel.download.resume, id),
   // 重试文件下载任务
   retryMediaDownloadTask: id => ipcRenderer.invoke(channel.download.retry, id),
+  // 重试全部失败的下载任务
+  retryAllFailedMediaDownloadTask: () => ipcRenderer.invoke(channel.download.retryAllFailed),
   // 取消文件下载任务
   cancelMediaDownloadTask: id => ipcRenderer.invoke(channel.download.cancel, id),
   // 监听文件下载任务状态变化
