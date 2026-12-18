@@ -21,6 +21,7 @@ import IconButton from "../icon-button";
 import MusicPlayControl from "../music-play-control";
 import MusicPlayMode from "../music-play-mode";
 import MusicPlayProgress from "../music-play-progress";
+import MusicVolume from "../music-volume";
 import OpenPlaylistDrawerButton from "../open-playlist-drawer-button";
 import WindowAction from "../window-action";
 import { useGlassmorphism } from "./glassmorphism";
@@ -397,6 +398,7 @@ const FullScreenPlayer = () => {
                     <MusicPlayMode />
                     <MusicPlayControl />
                     <OpenPlaylistDrawerButton />
+                    <MusicVolume />
                   </div>
                 </div>
               </div>
