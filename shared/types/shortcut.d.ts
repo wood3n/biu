@@ -1,5 +1,13 @@
 declare global {
-  type ShortcutCommand = "togglePlay" | "prev" | "next" | "volumeUp" | "volumeDown" | "toggleMiniMode" | "toggleLyrics";
+  type ShortcutCommand =
+    | "togglePlay"
+    | "prev"
+    | "next"
+    | "volumeUp"
+    | "volumeDown"
+    | "toggleMiniMode"
+    | "toggleLyrics"
+    | "toggleDesktopLyrics";
 
   interface ShortcutItem {
     id: ShortcutCommand;

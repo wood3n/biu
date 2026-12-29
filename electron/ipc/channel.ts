@@ -6,9 +6,12 @@ export const channel = {
     get: "store:get",
     set: "store:set",
     clear: "store:clear",
+    getLyricsCacheItem: "store:get-lyrics-cache-item",
+    setLyricsCacheItem: "store:set-lyrics-cache-item",
   },
   dialog: {
     selectDirectory: "dialog:select-directory",
+    selectDirectories: "dialog:select-directories",
     showFileInFolder: "dialog:show-file-in-folder",
     selectFile: "dialog:select-file",
     openDirectory: "dialog:open-directory",
@@ -29,6 +32,7 @@ export const channel = {
     resume: "download:resume",
     cancel: "download:cancel",
     retry: "download:retry",
+    retryAllFailed: "download:retry-all-failed",
     sync: "download:sync",
     clear: "download:clear",
   },
@@ -36,6 +40,9 @@ export const channel = {
     searchNeteaseSongs: "lyrics:netease-search",
     getNeteaseLyrics: "lyrics:netease-lyrics",
     searchLrclib: "lyrics:lrclib-search",
+    getLrclibExact: "lyrics:lrclib-get",
+    readLocal: "lyrics:read-local",
+    writeLocal: "lyrics:write-local",
   },
   router: {
     navigate: "router:navigate",
@@ -76,6 +83,18 @@ export const channel = {
   localMusic: {
     scan: "local-music:scan",
     deleteFile: "local-music:delete-file",
+    readCover: "local-music:read-cover",
+  },
+  desktopLyrics: {
+    getState: "desktop-lyrics:get-state",
+    toggle: "desktop-lyrics:toggle",
+    updateConfig: "desktop-lyrics:update-config",
+    setIgnoreMouse: "desktop-lyrics:set-ignore-mouse",
+    setBounds: "desktop-lyrics:set-bounds",
+    openSettings: "desktop-lyrics:open-settings",
+    /** 歌词窗口 -> 主进程：请求打开全屏播放；主进程 -> 主窗口：执行打开 */
+    openPlayer: "desktop-lyrics:open-player",
+    stateChanged: "desktop-lyrics:state-changed",
   },
   window: {
     toggleMini: "window:toggle-mini",

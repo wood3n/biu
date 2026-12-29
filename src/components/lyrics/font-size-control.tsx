@@ -27,7 +27,7 @@ const FontSizeControl = ({ value, min = 12, max = 48, onChange, onOpenChange }: 
 
   return (
     <Popover
-      placement="right"
+      placement="left"
       showArrow={false}
       shouldCloseOnBlur={false}
       disableAnimation

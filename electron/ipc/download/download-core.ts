@@ -11,10 +11,11 @@ import PQueue from "p-queue";
 import type { FullMediaDownloadTask, MediaDownloadChunk } from "./types";
 
 import { UserAgent } from "../../network/user-agent";
-import { appSettingsStore } from "../../store";
+import { getAppSettingsSnapshot } from "../../store";
 import { sanitizeFilename } from "../../utils";
 import { getAudioWebStreamUrl } from "../api/audio-stream-url";
 import { getDashurl } from "../api/dash-url";
+import { fetchCover, writeAudioTags } from "./audio-tags";
 import { convert } from "./ffmpeg-processor";
 import { ensureDir, getStreamAudioBandwidth, isUrlValid, removeDirOrFile, sortAudio } from "./utils";
 
@@ -24,6 +25,7 @@ const TempRootDir = path.join(os.tmpdir(), "biu-temp-downloader");
 export class DownloadCore extends EventEmitter {
   public id: string;
   public title!: string;
+  public artist?: string;
   public cover?: string;
   public createdTime?: number;
   public bvid?: string;
@@ -59,7 +61,7 @@ export class DownloadCore extends EventEmitter {
   constructor(task: FullMediaDownloadTask) {
     super();
     this.id = task.id;
-    this.saveDir = appSettingsStore.get("appSettings.downloadPath") || app.getPath("downloads");
+    this.saveDir = getAppSettingsSnapshot().appSettings?.downloadPath || app.getPath("downloads");
     Object.assign(this, task);
     if (!this.title.trim()) {
       this.title = `biu下载-${this.id}`;
@@ -295,6 +297,13 @@ export class DownloadCore extends EventEmitter {
     this.savePath = finalSavePath;
     this.fileName = path.basename(finalSavePath);
     this.emitUpdate();
+
+    // 写入 artist / 封面元数据（仅音频）。失败不阻断，文件已下好
+    if (this.outputFileType === "audio") {
+      const coverBuffer = await fetchCover(this.cover, this.getHeaders());
+      await writeAudioTags(this.savePath, { artist: this.artist, coverBuffer });
+    }
+
     await this.deleteTempFiles();
   }
 
@@ -320,14 +329,18 @@ export class DownloadCore extends EventEmitter {
       return len ? parseInt(len, 10) : 0;
     } catch {
       return await new Promise<number>(resolve => {
+        // 部分 CDN（如 Akamai）会拒绝 HEAD 以及没有明确结束位置的请求，只请求首字节并从 Content-Range 取总大小
         const stream = got.stream(url, {
           ...options,
+          headers: { ...options.headers, Range: "bytes=0-0" },
           method: "GET",
           signal: this.abortSignal,
         });
 
         stream.on("response", response => {
-          const len = response.headers["content-length"];
+          const total = response.headers["content-range"]?.match(/\/(\d+)$/)?.[1];
+          // 206 的 content-length 只是分段长度，仅在服务端忽略 Range 返回 200 时才是总大小
+          const len = total ?? (response.statusCode === 200 ? response.headers["content-length"] : undefined);
           stream.destroy();
           resolve(len ? parseInt(len, 10) : 0);
         });
@@ -621,8 +634,16 @@ export class DownloadCore extends EventEmitter {
     });
   }
 
+  /**
+   * 通知进度/状态有变化。高频（每个流 data 事件）调用，因此不在这里构建快照，
+   * 由监听方在节流刷新时调用 getUpdatePayload 读取最新状态。
+   */
   private emitUpdate() {
-    this.emit("update", {
+    this.emit("update");
+  }
+
+  public getUpdatePayload() {
+    return {
       id: this.id,
       status: this.status,
       audioCodecs: this.audioCodecs,
@@ -636,6 +657,6 @@ export class DownloadCore extends EventEmitter {
       convertProgress: this.convertProgress,
       savePath: this.savePath,
       error: this.error,
-    });
+    };
   }
 }

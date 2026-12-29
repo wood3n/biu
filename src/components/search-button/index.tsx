@@ -23,7 +23,7 @@ const SearchButton = ({ onSearch }: Props) => {
   );
 
   useClickAway(() => {
-    if (isExpanded) {
+    if (isExpanded && !value) {
       setIsExpanded(false);
     }
   }, containerRef);

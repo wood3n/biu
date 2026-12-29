@@ -31,6 +31,11 @@ export const defaultShortcutSettings: ShortcutSettings = {
       name: "切换mini/完整模式",
       shortcut: "CommandOrControl+M",
     },
+    {
+      id: "toggleDesktopLyrics",
+      name: "打开/关闭桌面歌词",
+      shortcut: "CommandOrControl+Shift+L",
+    },
   ],
   globalShortcuts: [
     {
@@ -63,5 +68,27 @@ export const defaultShortcutSettings: ShortcutSettings = {
       name: "切换mini/完整模式",
       shortcut: "CommandOrControl+Alt+M",
     },
+    {
+      id: "toggleDesktopLyrics",
+      name: "打开/关闭桌面歌词",
+      shortcut: "CommandOrControl+Alt+L",
+    },
   ],
 };
+
+const appendMissing = (stored: ShortcutItem[] | undefined, defaults: ShortcutItem[]) => {
+  if (!Array.isArray(stored)) return defaults;
+  const ids = new Set(stored.map(item => item.id));
+  return [...stored, ...defaults.filter(item => !ids.has(item.id))];
+};
+
+/**
+ * 合并已保存的快捷键配置与默认配置：保留用户已有设置，补齐新增命令的默认项。
+ */
+export function mergeShortcutSettings(stored?: Partial<ShortcutSettings>): ShortcutSettings {
+  return {
+    enableGlobalShortcuts: stored?.enableGlobalShortcuts ?? defaultShortcutSettings.enableGlobalShortcuts,
+    shortcuts: appendMissing(stored?.shortcuts, defaultShortcutSettings.shortcuts),
+    globalShortcuts: appendMissing(stored?.globalShortcuts, defaultShortcutSettings.globalShortcuts),
+  };
+}

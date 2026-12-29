@@ -3,7 +3,14 @@ import log from "electron-log";
 
 import { StoreNameMap } from "@shared/store";
 
-import { appSettingsStore, lyricsCacheStore, shortcutKeyStore, userStore } from "../store";
+import {
+  clearLyricsCache,
+  getLyricsCache,
+  getLyricsCacheItem,
+  mergeLyricsCache,
+  setLyricsCacheItem,
+} from "../lyrics-cache";
+import { appSettingsStore, shortcutKeyStore, userStore } from "../store";
 import { channel } from "./channel";
 
 export function registerStoreHandlers() {
@@ -21,7 +28,7 @@ export function registerStoreHandlers() {
     }
 
     if (name === StoreNameMap.LyricsCache) {
-      return lyricsCacheStore.store;
+      return getLyricsCache();
     }
   });
 
@@ -46,7 +53,7 @@ export function registerStoreHandlers() {
       }
 
       if (name === StoreNameMap.LyricsCache) {
-        lyricsCacheStore.set(value);
+        mergeLyricsCache(value);
       }
     } catch (err) {
       log.error(`[store:set] Error setting store ${String(name)}:`, err);
@@ -67,9 +74,22 @@ export function registerStoreHandlers() {
     }
 
     if (name === StoreNameMap.LyricsCache) {
-      lyricsCacheStore.clear();
+      clearLyricsCache();
     }
 
     return true;
+  });
+
+  ipcMain.handle(channel.store.getLyricsCacheItem, async (_, key: string) => {
+    return typeof key === "string" ? getLyricsCacheItem(key) : null;
+  });
+
+  ipcMain.handle(channel.store.setLyricsCacheItem, async (_, key: string, patch: Partial<MusicLyrics> | null) => {
+    try {
+      if (typeof key !== "string" || patch === undefined) return;
+      setLyricsCacheItem(key, patch);
+    } catch (err) {
+      log.error("[store:set-lyrics-cache-item] Error:", err);
+    }
   });
 }

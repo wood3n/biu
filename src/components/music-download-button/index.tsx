@@ -5,18 +5,17 @@ import { RiDownload2Fill, RiFileImageLine, RiFileMusicLine, RiFileVideoLine } fr
 
 import AsyncButton from "@/components/async-button";
 import IconButton from "@/components/icon-button";
-import { usePlayList } from "@/store/play-list";
+import { selectPlayItem, usePlayList } from "@/store/play-list";
 
 const MusicDownloadButton = () => {
-  const list = usePlayList(s => s.list);
-  const playId = usePlayList(s => s.playId);
-  const playItem = list.find(item => item.id === playId);
+  const playItem = usePlayList(selectPlayItem);
   const [isTooltipOpen, setIsTooltipOpen] = useState(false);
 
   const downloadAudio = async () => {
     await window.electron.addMediaDownloadTask({
       outputFileType: "audio",
       title: playItem?.pageTitle || playItem?.title || `audio-${Date.now()}`,
+      artist: playItem?.ownerName,
       cover: playItem?.pageCover || playItem?.cover,
       bvid: playItem?.bvid,
       cid: playItem?.cid,
@@ -33,6 +32,7 @@ const MusicDownloadButton = () => {
     await window.electron.addMediaDownloadTask({
       outputFileType: "video",
       title: playItem?.pageTitle || playItem?.title || `video-${Date.now()}`,
+      artist: playItem?.ownerName,
       cover: playItem?.pageCover || playItem?.cover,
       bvid: playItem?.bvid,
       cid: playItem?.cid,

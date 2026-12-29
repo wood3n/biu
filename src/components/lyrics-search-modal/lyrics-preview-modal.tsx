@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 
 import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Tab, Tabs } from "@heroui/react";
 
+import { stripWordTags } from "@/common/utils/lyrics";
+
 import ScrollContainer from "../scroll-container";
 
 interface LyricsPreviewModalProps {
@@ -49,7 +51,7 @@ const LyricsPreviewModal = ({
           </Tabs>
           <ScrollContainer className="px-4">
             <pre className="text-foreground/90 max-h-[420px] text-sm leading-relaxed break-words whitespace-pre-wrap">
-              {activeTab === "original" ? lyrics || "暂无歌词" : tlyrics || "暂无歌词"}
+              {activeTab === "original" ? stripWordTags(lyrics) || "暂无歌词" : tlyrics || "暂无歌词"}
             </pre>
           </ScrollContainer>
         </ModalBody>
