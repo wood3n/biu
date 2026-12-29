@@ -329,14 +329,18 @@ export class DownloadCore extends EventEmitter {
       return len ? parseInt(len, 10) : 0;
     } catch {
       return await new Promise<number>(resolve => {
+        // 部分 CDN（如 Akamai）会拒绝 HEAD 以及没有明确结束位置的请求，只请求首字节并从 Content-Range 取总大小
         const stream = got.stream(url, {
           ...options,
+          headers: { ...options.headers, Range: "bytes=0-0" },
           method: "GET",
           signal: this.abortSignal,
         });
 
         stream.on("response", response => {
-          const len = response.headers["content-length"];
+          const total = response.headers["content-range"]?.match(/\/(\d+)$/)?.[1];
+          // 206 的 content-length 只是分段长度，仅在服务端忽略 Range 返回 200 时才是总大小
+          const len = total ?? (response.statusCode === 200 ? response.headers["content-length"] : undefined);
           stream.destroy();
           resolve(len ? parseInt(len, 10) : 0);
         });
